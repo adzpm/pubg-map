@@ -213,6 +213,12 @@ lints/templates the Helm chart on every pull request and push to `main`. Tagged 
 image to `ghcr.io/adzpm/pubg-map`, push the chart to `oci://ghcr.io/adzpm/charts` and create a GitHub Release
 with the Windows x64 overlay binaries attached.
 
+The same tag also publishes image and chart to the self-hosted registry, `registry.adz.pm/adzpm/pubg-map` and
+`oci://registry.adz.pm/adzpm/charts/pubg-map`, with the same digests, when the repo secrets `REGISTRY_USERNAME` and
+`REGISTRY_PASSWORD` are set (a registry user that may push to `adzpm/**`; without them that push is skipped with a
+warning). That registry is private and is what the deployment at `pubg.adz.pm` pulls from; the ghcr packages stay
+public and are the off-site copy. The registry and its users live in adzpm/provisioning.
+
 ## In-game overlay
 
 `overlay/` contains a frameless, always-on-top Electron overlay that projects the site over your game,

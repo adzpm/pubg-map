@@ -5,6 +5,17 @@ on:
     tags:
       - 'v[0-9]*.[0-9]*.[0-9]*'
 
+# Releases go to ghcr.io/adzpm and, once the repo secrets REGISTRY_USERNAME /
+# REGISTRY_PASSWORD exist, also to registry.adz.pm/adzpm (zot on the server,
+# adzpm/provisioning), which is what the cluster pulls pubg-map from; ghcr
+# stays public and is the off-site copy. Without the secrets the
+# registry.adz.pm push is skipped with a warning, like in adzpm/landing — and
+# the CHART_VERSION bump in provisioning then fails until the version is
+# copied there by hand (provisioning README, "Registry"). Both registries get
+# the same manifests (same digests). Release tags X.Y.Z on registry.adz.pm are
+# write-once for adzpm-ci: re-running a release that already pushed there
+# fails with 403 until the tag is deleted as admin — or bump the version.
+
 permissions:
   contents: read
   packages: write
@@ -30,11 +41,38 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Secrets cannot be tested in `if:`, so a step turns their presence into
+      # an output (see the note at the top).
+      - name: Decide target registries
+        id: targets
+        env:
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          # metadata-action splits `images` on newlines only (a comma belongs
+          # to an entry's attributes), hence the multi-line output.
+          if [ -n "$REGISTRY_USERNAME" ] && [ -n "$REGISTRY_PASSWORD" ]; then
+            printf 'zot=true\nimages<<EOF\nregistry.adz.pm/adzpm/pubg-map\nghcr.io/adzpm/pubg-map\nEOF\n' >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::REGISTRY_USERNAME/REGISTRY_PASSWORD not set; pushing to ghcr.io only"
+            printf 'zot=false\nimages=ghcr.io/adzpm/pubg-map\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to registry.adz.pm
+        if: steps.targets.outputs.zot == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: registry.adz.pm
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      # One build tagged in every target registry: buildx pushes the same
+      # index to each, so the digests match.
       - name: Extract image metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/adzpm/pubg-map
+          images: ${{ steps.targets.outputs.images }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -64,13 +102,36 @@ jobs:
         with:
           version: v4.3.2
 
-      - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io --username ${{ github.actor }} --password-stdin
-
-      - name: Package and push chart
+      - name: Log in to GHCR and registry.adz.pm
+        id: login
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
         run: |
+          set -eu
+          printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if [ -n "$REGISTRY_USERNAME" ] && [ -n "$REGISTRY_PASSWORD" ]; then
+            printf '%s' "$REGISTRY_PASSWORD" | helm registry login registry.adz.pm --username "$REGISTRY_USERNAME" --password-stdin
+            echo "zot=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::REGISTRY_USERNAME/REGISTRY_PASSWORD not set; pushing the chart to ghcr.io only"
+            echo "zot=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The same .tgz goes to both registries: helm takes the manifest's
+      # "created" annotation from the file's mtime, so both pushes produce the
+      # same digest (a re-packaged or re-pulled chart would not).
+      - name: Package and push chart
+        env:
+          ZOT: ${{ steps.login.outputs.zot }}
+        run: |
+          set -eu
           VERSION="${GITHUB_REF_NAME#v}"
           helm package helm/pubg-map --version "$VERSION" --app-version "$VERSION"
+          if [ "$ZOT" = true ]; then
+            helm push "pubg-map-$VERSION.tgz" oci://registry.adz.pm/adzpm/charts
+          fi
           helm push "pubg-map-$VERSION.tgz" oci://ghcr.io/adzpm/charts
 
   release:
