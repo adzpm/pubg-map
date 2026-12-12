@@ -145,7 +145,7 @@ adds a dev section to the map window with:
 
 ## Deployment
 
-The production image is a two-stage build: `node:26.13.1-alpine` builds the bundle,
+The production image is a two-stage build: `node:26.15.0-alpine` builds the bundle,
 `nginxinc/nginx-unprivileged:1.31.7-alpine` serves it as uid 101 on port 8080, with the full tile tree baked in and a
 `GET /healthz` endpoint answering `ok`.
 
