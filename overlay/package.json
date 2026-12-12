@@ -42,7 +42,11 @@
     }
   },
   "devDependencies": {
-    "electron": "45.4.1",
+    "electron": "45.7.0",
     "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "tar": "8.1.8",
+    "node-gyp": "13.2.0"
   }
 }

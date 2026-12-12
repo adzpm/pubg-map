@@ -1,4 +1,4 @@
-FROM node:26.13.1-alpine AS build
+FROM node:26.15.0-alpine AS build
 
 WORKDIR /app
 
@@ -18,6 +18,12 @@ COPY web/public/og ./public/og
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine
+
+# the upstream tag lags behind Alpine security fixes (Trivy gate in CI): pull the
+# patched OS packages in, then drop back to the image's unprivileged user
+USER root
+RUN apk upgrade --no-cache
+USER 101
 
 LABEL org.opencontainers.image.title="pubg-map" \
       org.opencontainers.image.description="Interactive PUBG maps — static Vue 3 + Leaflet SPA served by nginx" \
