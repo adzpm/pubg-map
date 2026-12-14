@@ -228,7 +228,7 @@ jobs:
       # publishing, so the overlay job uploads into the draft and the publish
       # job flips it live once every asset is attached.
       - name: Create draft release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           draft: true
           body_path: ${{ runner.temp }}/changelog.md
@@ -266,7 +266,7 @@ jobs:
         run: npm run build
 
       - name: Upload overlay artifacts to draft release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ github.ref_name }}
           draft: true
