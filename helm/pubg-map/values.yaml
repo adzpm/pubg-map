@@ -6,13 +6,13 @@ replicaCount: 1
 
 image:
   # -- Container image repository
-  repository: ghcr.io/adzpm/pubg-map
+  repository: registry.adz.pm/adzpm/pubg-map
   # -- Image pull policy
   pullPolicy: IfNotPresent
   # -- Image tag; defaults to the chart appVersion when empty
   tag: ""
 
-# -- Secrets for pulling the image from a private registry
+# -- Secrets for pulling the image from a private registry (registry.adz.pm needs one)
 imagePullSecrets: []
 
 # -- Override the chart name used in resource names

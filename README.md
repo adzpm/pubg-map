@@ -165,10 +165,12 @@ task docker:up      # docker compose -f docker/docker-compose.yml up -d --build
 task docker:down
 ```
 
-After the first tagged release, the published image can be pulled straight from GHCR:
+Tagged releases are published to the private registry `registry.adz.pm` (see below); with a registry user that
+may read `adzpm/**`:
 
 ```sh
-docker run --rm -p 8080:8080 ghcr.io/adzpm/pubg-map:0.1.0
+docker login registry.adz.pm
+docker run --rm -p 8080:8080 registry.adz.pm/adzpm/pubg-map:0.3.4
 ```
 
 ### Helm
@@ -180,10 +182,15 @@ helm install pubg-map ./helm/pubg-map
 kubectl port-forward svc/pubg-map 8080:80
 ```
 
-Or from the OCI registry (available after the first tagged release):
+Or from the OCI registry, which is private: `helm` and the cluster need a registry user that may read `adzpm/**`, the
+cluster through `imagePullSecrets`:
 
 ```sh
-helm install pubg-map oci://ghcr.io/adzpm/charts/pubg-map --version 0.1.0
+helm registry login registry.adz.pm
+kubectl create secret docker-registry registry-pull --docker-server=registry.adz.pm \
+  --docker-username=... --docker-password=...
+helm install pubg-map oci://registry.adz.pm/adzpm/charts/pubg-map --version 0.3.4 \
+  --set 'imagePullSecrets[0].name=registry-pull'
 ```
 
 The deployment is hardened by default: non-root, read-only root filesystem, dropped capabilities, seccomp
@@ -191,7 +198,7 @@ The deployment is hardened by default: non-root, read-only root filesystem, drop
 
 | Value | Default | Purpose |
 | --- | --- | --- |
-| `image.repository` / `image.tag` | `ghcr.io/adzpm/pubg-map` / chart `appVersion` | Image to run |
+| `image.repository` / `image.tag` | `registry.adz.pm/adzpm/pubg-map` / chart `appVersion` | Image to run |
 | `ingress.enabled` / `ingress.hosts` | `false` / `pubg-map.local` | Expose the site through an Ingress |
 | `resources` | `10m` cpu / `32Mi`–`128Mi` memory | Sized for nginx serving static files; no cpu limit on purpose |
 | `autoscaling.enabled` | `false` | HPA between 1 and 3 replicas at 80% cpu |
@@ -210,14 +217,12 @@ task test       # vitest, jsdom + @vue/test-utils
 Tests live in `web/tests/` mirroring `src/`; `npm run coverage` adds a V8 coverage report and `npm run test:watch`
 keeps Vitest running. CI runs `lint`, `format:check`, `test` and `build` on Node 26, builds the Docker image, and
 lints/templates the Helm chart on every pull request and push to `main`. Tagged `vX.Y.Z` releases push the multi-arch
-image to `ghcr.io/adzpm/pubg-map`, push the chart to `oci://ghcr.io/adzpm/charts` and create a GitHub Release
-with the Windows x64 overlay binaries attached.
+image to `registry.adz.pm/adzpm/pubg-map`, push the chart to `oci://registry.adz.pm/adzpm/charts/pubg-map` and create a
+GitHub Release with the Windows x64 overlay binaries attached.
 
-The same tag also publishes image and chart to the self-hosted registry, `registry.adz.pm/adzpm/pubg-map` and
-`oci://registry.adz.pm/adzpm/charts/pubg-map`, with the same digests, when the repo secrets `REGISTRY_USERNAME` and
-`REGISTRY_PASSWORD` are set (a registry user that may push to `adzpm/**`; without them that push is skipped with a
-warning). That registry is private and is what the deployment at `pubg.adz.pm` pulls from; the ghcr packages stay
-public and are the off-site copy. The registry and its users live in adzpm/provisioning.
+`registry.adz.pm` is the self-hosted registry the deployment at `pubg.adz.pm` pulls from. The release pushes as the
+registry user in the repo secrets `REGISTRY_USERNAME` and `REGISTRY_PASSWORD` (one that may push to `adzpm/**`; without
+them the release fails). The registry is private; it and its users live in adzpm/provisioning.
 
 ## In-game overlay
 
