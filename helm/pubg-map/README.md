@@ -32,7 +32,7 @@ helm install pubg-map ./helm/pubg-map \
 | Key | Default | Description |
 | --- | --- | --- |
 | `replicaCount` | `1` | Replicas; ignored when autoscaling is enabled |
-| `image.repository` | `ghcr.io/adzpm/pubg-map` | Image repository |
+| `image.repository` | `registry.adz.pm/adzpm/pubg-map` | Image repository (private: set `imagePullSecrets`) |
 | `image.tag` | `""` | Image tag; defaults to the chart `appVersion` |
 | `service.type` | `ClusterIP` | Service type |
 | `service.port` | `80` | Service port (container listens on 8080) |
