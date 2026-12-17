@@ -110,7 +110,7 @@ tasks:
   docker:build:
     desc: Build Docker image
     cmds:
-      - docker build -f docker/Dockerfile -t {{.IMAGE}}:{{.TAG}} .
+      - docker build -f docker/Dockerfile --build-arg OS_UPGRADE_DATE="$(date -u +%F)" -t {{.IMAGE}}:{{.TAG}} .
 
   docker:run:
     desc: Run Docker image on PORT (default 8080)

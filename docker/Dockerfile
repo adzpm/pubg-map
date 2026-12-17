@@ -20,9 +20,13 @@ RUN npm run build
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine
 
 # the upstream tag lags behind Alpine security fixes (Trivy gate in CI): pull the
-# patched OS packages in, then drop back to the image's unprivileged user
+# patched OS packages in, then drop back to the image's unprivileged user.
+# OS_UPGRADE_DATE (the workflows pass today's UTC date) is part of this layer's
+# cache key, so a layer cache can serve the upgrade for one day at most; without
+# it a weeks-old `apk upgrade` layer keeps getting reused and fixes never land.
 USER root
-RUN apk upgrade --no-cache
+ARG OS_UPGRADE_DATE
+RUN echo "apk upgrade, ${OS_UPGRADE_DATE:-no date given}" && apk upgrade --no-cache
 USER 101
 
 LABEL org.opencontainers.image.title="pubg-map" \
