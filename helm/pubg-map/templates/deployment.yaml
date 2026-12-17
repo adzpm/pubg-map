@@ -46,10 +46,17 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+            # the liveness listener: /healthz only, outside the connection cap;
+            # for the kubelet, not in the Service
+            - name: health
+              containerPort: 8081
+              protocol: TCP
           env:
             # below the memory limit: the Go collector works harder before the kernel kills the pod
             - name: GOMEMLIMIT
               value: {{ .Values.goMemLimit | quote }}
+            - name: HEALTH_LISTEN
+              value: ":8081"
             - name: MAX_CONNS
               value: {{ .Values.maxConns | quote }}
             {{- with .Values.extraEnv }}

@@ -4,9 +4,11 @@
 //	pubg-map healthcheck       exit 0 if the local server answers /healthz (for Docker HEALTHCHECK)
 //
 // Flags: -listen (env LISTEN, default :8080) and, for serve, -root (env WEB_DIR,
-// default web/dist), the directory with the built site and its tiles, and
+// default web/dist), the directory with the built site and its tiles,
 // -max-conns (env MAX_CONNS, default 256), how many connections are served at
-// once (0: no cap).
+// once (0: no cap), and -health-listen (env HEALTH_LISTEN, default :8081), the
+// address of the liveness listener, which answers only /healthz and is outside
+// the cap.
 package main
 
 import (
@@ -56,12 +58,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	listen := fs.String("listen", envOr("LISTEN", ":8080"), "address to listen on (env LISTEN)")
 
 	var (
-		root     *string
-		maxConns *int
+		root, healthListen *string
+		maxConns           *int
 	)
 
 	if cmd == cmdServe {
 		root = fs.String("root", envOr("WEB_DIR", "web/dist"), "directory with the built site (env WEB_DIR)")
+		healthListen = fs.String("health-listen", envOr("HEALTH_LISTEN", ":8081"),
+			"address of the liveness listener, outside the connection cap (env HEALTH_LISTEN)")
 
 		n, err := strconv.Atoi(envOr("MAX_CONNS", strconv.Itoa(defaultMaxConns)))
 		if err != nil {
@@ -91,7 +95,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return errMaxConns
 	}
 
-	return serve(ctx, *listen, *root, *maxConns, stdout, slog.New(slog.NewTextHandler(stderr, nil)), shutdownGrace)
+	opts := options{listen: *listen, healthListen: *healthListen, root: *root, maxConns: *maxConns}
+
+	return serve(ctx, opts, stdout, slog.New(slog.NewTextHandler(stderr, nil)), shutdownGrace)
 }
 
 func envOr(name, fallback string) string {
@@ -107,15 +113,15 @@ const (
 	// Kubernetes waits 30 s by default before it kills the container.
 	shutdownGrace = 10 * time.Second
 
-	// No connection holds one of the maxConns slots for longer than 30 s without
-	// a client that makes progress: 10 s to send the request headers, 20 s for the
-	// rest of the request, 20 s for the answer (the largest file is a few hundred
-	// kilobytes: through the ingress it is written in milliseconds, directly it
-	// needs 12 KB/s), 20 s idle between two requests (nginx kept 65 s), and a
-	// connection the client stops reading from is dropped after 20 s
-	// (setStallTimeout). A flood of stalled clients that fills the cap is
-	// therefore gone 30 s after it stops, sooner than the chart's liveness probe
-	// gives up (5 failures 10 s apart, at least 42 s).
+	// These timeouts set how fast the maxConns slots turn over: no connection
+	// holds one for longer than 30 s without a client that makes progress. 10 s
+	// to send the request headers, 20 s for the rest of the request, 20 s for the
+	// answer (the largest file is a few hundred kilobytes: through the ingress it
+	// is written in milliseconds, directly it needs 12 KB/s), 20 s idle between
+	// two requests (nginx kept 65 s), and a connection the client stops reading
+	// from is dropped after 20 s (setStallTimeout). With the cap full, further
+	// connections wait in the kernel's accept queue and are served maxConns at a
+	// time as these run out.
 	readHeaderTimeout = 10 * time.Second
 	readTimeout       = 20 * time.Second
 	writeTimeout      = 20 * time.Second
@@ -133,43 +139,54 @@ const (
 	// connection's goroutine and buffers, and the kernel's socket buffers, which
 	// count against the container's memory limit but not against GOMEMLIMIT):
 	// with no cap, about 800 such clients get a 128 MiB container OOM-killed.
-	// At 256 a flood of 5,000 of them peaks at about 70 MiB (512: 120 MiB, too
+	// At 256 a flood of 5,000 of them peaks at about 80 MiB (512: 120 MiB, too
 	// close to the limit).
 	defaultMaxConns = 256
 )
 
-// serve runs the server until ctx is cancelled, then gives the requests in
-// flight grace to finish.
-func serve(
-	ctx context.Context, listen, root string, maxConns int, accessLog io.Writer, log *slog.Logger, grace time.Duration,
-) error {
-	site, err := server.New(root, accessLog)
+// options are what serve needs from the command line.
+type options struct {
+	listen, healthListen, root string
+	maxConns                   int
+}
+
+// serve runs the site on opts.listen and the liveness listener on
+// opts.healthListen until ctx is cancelled, then gives the requests in flight
+// grace to finish. If either listener cannot bind, or either server stops on
+// its own, serve stops both and returns the error.
+func serve(ctx context.Context, opts options, accessLog io.Writer, log *slog.Logger, grace time.Duration) error {
+	site, err := server.New(opts.root, accessLog)
 	if err != nil {
 		return err
 	}
 	defer site.Close()
 
-	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error { return setStallTimeout(c, stallTimeout) }}
-
-	ln, err := lc.Listen(ctx, "tcp", listen)
+	ln, hln, err := listen(ctx, opts)
 	if err != nil {
 		return err
 	}
 
-	if maxConns > 0 {
-		ln = limitConns(ln, maxConns)
-	}
+	srvs := []*http.Server{httpServer(site), healthServer()}
 
-	srv := httpServer(site)
+	log.Info("listening", "addr", ln.Addr().String(), "health_addr", hln.Addr().String(),
+		"root", opts.root, "max_conns", opts.maxConns)
 
-	log.Info("listening", "addr", ln.Addr().String(), "root", root, "max_conns", maxConns)
+	errc := make(chan error, len(srvs))
 
-	errc := make(chan error, 1)
-
-	go func() { errc <- srv.Serve(ln) }()
+	go func() { errc <- srvs[0].Serve(ln) }()
+	go func() { errc <- srvs[1].Serve(hln) }()
 
 	select {
 	case err := <-errc:
+		for _, srv := range srvs {
+			_ = srv.Close()
+		}
+
+		// the other one ends with http.ErrServerClosed, from Close
+		if other := <-errc; !errors.Is(other, http.ErrServerClosed) {
+			err = errors.Join(err, other)
+		}
+
 		return err
 	case <-ctx.Done():
 	}
@@ -180,22 +197,63 @@ func serve(
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grace)
 	defer cancel()
 
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		if !errors.Is(err, context.DeadlineExceeded) {
+	for _, srv := range srvs {
+		if err := shutdown(shutdownCtx, srv, log); err != nil {
 			return err
 		}
-
-		// A connection still busy when the grace is over (a slow download, a client
-		// that never finishes its request) is cut: stopping is what SIGTERM asked
-		// for, so this is a clean exit, not a failure.
-		log.Warn("shutdown grace is over, closing the connections still open")
-
-		_ = srv.Close()
 	}
 
-	if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
+	for range srvs {
+		if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// listen opens the main listener, capped at opts.maxConns, and the health
+// listener; both or neither.
+func listen(ctx context.Context, opts options) (net.Listener, net.Listener, error) {
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error { return setStallTimeout(c, stallTimeout) }}
+
+	ln, err := lc.Listen(ctx, "tcp", opts.listen)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	hln, err := new(net.ListenConfig).Listen(ctx, "tcp", opts.healthListen)
+	if err != nil {
+		_ = ln.Close()
+
+		return nil, nil, fmt.Errorf("health listener: %w", err)
+	}
+
+	if opts.maxConns > 0 {
+		ln = limitConns(ln, opts.maxConns)
+	}
+
+	return ln, hln, nil
+}
+
+// shutdown stops srv gracefully, and closes the connections still open when
+// ctx is done.
+func shutdown(ctx context.Context, srv *http.Server, log *slog.Logger) error {
+	err := srv.Shutdown(ctx)
+	if err == nil {
+		return nil
+	}
+
+	if !errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
+
+	// A connection still busy when the grace is over (a slow download, a client
+	// that never finishes its request) is cut: stopping is what SIGTERM asked
+	// for, so this is a clean exit, not a failure.
+	log.Warn("shutdown grace is over, closing the connections still open")
+
+	_ = srv.Close()
 
 	return nil
 }

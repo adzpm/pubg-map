@@ -6,7 +6,9 @@ served on port 8080 by a small Go static file server in a distroless image.
 
 The deployment is hardened by default: non-root (uid 65532, the image's `nonroot`
 user), read-only root filesystem (the server writes nothing to disk), no capabilities,
-seccomp `RuntimeDefault`, and liveness/readiness probes against `/healthz`.
+seccomp `RuntimeDefault`, and liveness/readiness probes against `/healthz`: readiness
+on the site's port 8080, liveness on port 8081, which answers only `/healthz`, is
+outside the connection cap and is not in the Service.
 
 ## Quickstart
 
@@ -40,8 +42,8 @@ helm install pubg-map ./helm/pubg-map \
 | `ingress.hosts` | `pubg-map.local` | Ingress host rules |
 | `resources` | `10m/32Mi` req, `128Mi` limit | No cpu limit on purpose (avoids throttling) |
 | `goMemLimit` | `100MiB` | `GOMEMLIMIT` of the server; keep it below the memory limit |
-| `maxConns` | `256` | Connections served at once (`MAX_CONNS`, `0`: no cap); raise it with the memory limit |
-| `probes.liveness.failureThreshold` | `5` | Outlasts a full connection cap (cleared within 30 s) |
+| `maxConns` | `256` | Connections served at once (`MAX_CONNS`, `0`: no cap); raise it with the memory limit, keep it above traefik replicas × 200 idle connections |
+| `probes.liveness` | `/healthz` on port `health` (8081) | Outside the connection cap: a full cap fails readiness only, not liveness |
 | `autoscaling.enabled` | `false` | HPA (1–3 replicas at 80% cpu) |
 | `podDisruptionBudget.enabled` | `false` | PDB with `minAvailable: 1` |
 

@@ -16,6 +16,19 @@ connections it serves at once: a client that stops reading costs it up to about 
 without a cap a flood of such clients gets a 128 MiB container OOM-killed. Further connections wait until one closes,
 and no connection keeps a slot for more than 30 s unless its client makes progress.
 
+The cap bounds the memory of stalled downloads, not of everything a client can send: requests pipelined faster than
+the server reads them sit in kernel buffers outside it. The server is meant to sit behind a reverse proxy that sends
+one request per connection and opens it only once it has the whole request, as traefik does in production. Exposed
+directly, the cap can be filled by cheap idle clients (connect and send nothing, or trickle the headers), which
+starves everyone else; there, put a proxy in front or set `MAX_CONNS=0`.
+
+`HEALTH_LISTEN` (default `:8081`) is a second listener for the liveness probe. It answers only `/healthz`, to `GET`
+and `HEAD` (anything else 404), logs nothing and is outside the connection cap. A flood that fills the cap therefore
+fails readiness on the main port, which takes the pod out of the Service until the queue has drained, but does not get
+it restarted. If either listener cannot bind, the server exits with an error. `/healthz` on the main port answers as
+before, and the image's `HEALTHCHECK` (`pubg-map healthcheck`) asks that one, on `LISTEN`: Docker only reports the
+health status and restarts nothing on it, so it should say whether the site answers.
+
 ## Docker
 
 Build and run locally:

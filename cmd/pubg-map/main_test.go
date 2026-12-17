@@ -40,6 +40,13 @@ func site(t *testing.T) string {
 	return dir
 }
 
+// opts serves a new site on addr, with the liveness listener on a free address.
+func opts(t *testing.T, addr string, maxConns int) options {
+	t.Helper()
+
+	return options{listen: addr, healthListen: freeAddr(t), root: site(t), maxConns: maxConns}
+}
+
 func waitHealthy(t *testing.T, addr string) {
 	t.Helper()
 
@@ -63,8 +70,10 @@ func TestServeAndShutDown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 
+	o := opts(t, addr, defaultMaxConns)
+
 	go func() {
-		done <- serve(ctx, addr, site(t), defaultMaxConns, &accessLog, slog.New(slog.DiscardHandler), shutdownGrace)
+		done <- serve(ctx, o, &accessLog, slog.New(slog.DiscardHandler), shutdownGrace)
 	}()
 
 	waitHealthy(t, addr)
@@ -116,8 +125,10 @@ func TestShutdownGraceOver(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 
+	o := opts(t, addr, defaultMaxConns)
+
 	go func() {
-		done <- serve(ctx, addr, site(t), defaultMaxConns, io.Discard, slog.New(slog.DiscardHandler), 100*time.Millisecond)
+		done <- serve(ctx, o, io.Discard, slog.New(slog.DiscardHandler), 100*time.Millisecond)
 	}()
 
 	waitHealthy(t, addr)
@@ -151,7 +162,10 @@ func TestServeErrors(t *testing.T) {
 
 	log := slog.New(slog.DiscardHandler)
 
-	if err := serve(t.Context(), freeAddr(t), filepath.Join(t.TempDir(), "missing"), 0, io.Discard, log, time.Second); err == nil {
+	missing := opts(t, freeAddr(t), 0)
+	missing.root = filepath.Join(t.TempDir(), "missing")
+
+	if err := serve(t.Context(), missing, io.Discard, log, time.Second); err == nil {
 		t.Error("serve with a missing root succeeded")
 	}
 
@@ -161,8 +175,27 @@ func TestServeErrors(t *testing.T) {
 	}
 	defer ln.Close()
 
-	if err := serve(t.Context(), ln.Addr().String(), site(t), 0, io.Discard, log, time.Second); err == nil {
+	if err := serve(t.Context(), opts(t, ln.Addr().String(), 0), io.Discard, log, time.Second); err == nil {
 		t.Error("serve on a taken address succeeded")
+	}
+
+	// the main address is free, the health address is taken: neither serves
+	taken := opts(t, freeAddr(t), 0)
+	taken.healthListen = ln.Addr().String()
+
+	if err := serve(t.Context(), taken, io.Discard, log, time.Second); err == nil {
+		t.Error("serve with the health address taken succeeded")
+	}
+
+	if err := healthcheck(t.Context(), taken.listen); err == nil {
+		t.Error("the main address answers although the health address was taken")
+	}
+
+	bad := opts(t, freeAddr(t), 0)
+	bad.healthListen = "no-port"
+
+	if err := serve(t.Context(), bad, io.Discard, log, time.Second); err == nil {
+		t.Error("serve with a bad health address succeeded")
 	}
 }
 
@@ -222,6 +255,7 @@ func TestRunArguments(t *testing.T) {
 		{"healthcheck", "-root", "x"},
 		{"healthcheck", "-listen", freeAddr(t)},
 		{"healthcheck", "-max-conns", "1"},
+		{"healthcheck", "-health-listen", ":0"},
 		{"-max-conns", "-1"},
 		{"-max-conns", "x"},
 	} {
@@ -239,8 +273,10 @@ func TestRunServes(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 
+	args := []string{"-listen", addr, "-health-listen", freeAddr(t), "-root", site(t)}
+
 	go func() {
-		done <- run(ctx, []string{"-listen", addr, "-root", site(t)}, io.Discard, io.Discard)
+		done <- run(ctx, args, io.Discard, io.Discard)
 	}()
 
 	waitHealthy(t, addr)

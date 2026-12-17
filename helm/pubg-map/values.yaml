@@ -86,19 +86,21 @@ resources:
     memory: 128Mi
 
 probes:
-  # -- Liveness probe; restarts the container when the server stops answering.
-  # It gives up after 5 failures (at least 42 s): while maxConns connections are
-  # open the probe is not answered either, and the server's timeouts clear a
-  # full cap of stalled clients within 30 s.
+  # -- Liveness probe; restarts the container when the process stops answering.
+  # It asks the health listener (port 8081, "health"), which is outside the
+  # connection cap: a flood that fills maxConns does not get the pod restarted.
   liveness:
     httpGet:
       path: /healthz
-      port: http
+      port: health
     initialDelaySeconds: 5
     periodSeconds: 10
     timeoutSeconds: 2
-    failureThreshold: 5
-  # -- Readiness probe; gates Service traffic
+    failureThreshold: 3
+  # -- Readiness probe; gates Service traffic. It asks the main port, behind the
+  # connection cap: while a flood holds every slot it fails, the pod leaves the
+  # Service, the ingress answers 503 at once instead of queueing more
+  # connections, and the pod comes back by itself once the queue has drained.
   readiness:
     httpGet:
       path: /healthz
@@ -146,8 +148,10 @@ goMemLimit: 100MiB
 # -- Connections the server serves at once (MAX_CONNS; 0 for no cap). Further
 # connections wait until one closes. Each costs up to about 125 KiB of the
 # memory limit when its client stops reading; at 256 a flood of 5,000 such
-# clients peaks at about 70 MiB of the 128Mi limit. Raise it together with
-# resources.limits.memory.
+# clients peaks at about 80 MiB of the 128Mi limit. Raise it together with
+# resources.limits.memory. Keep it above what the ingress keeps open idle:
+# traefik replicas times its maxIdleConnsPerHost (200 by default), plus room
+# for new connections and the readiness probe.
 maxConns: 256
 
 # -- Extra environment variables for the container (the server reads LISTEN

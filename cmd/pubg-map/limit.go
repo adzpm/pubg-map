@@ -9,9 +9,17 @@ import (
 // limitListener accepts at most cap(slots) connections at a time. At the cap
 // it stops accepting: further connections wait in the kernel's accept queue
 // (the client sees an open connection that has not been answered yet), and the
-// next one is accepted when a connection closes. Each connection costs the
-// container its kernel socket buffers, which GOMEMLIMIT cannot see; the cap is
-// what keeps a flood of connections from getting the pod OOM-killed.
+// next one is accepted when a connection closes.
+//
+// The cap bounds the memory that stalled downloads take: each costs the
+// container its kernel socket buffers, which GOMEMLIMIT cannot see, and without
+// a cap a flood of them gets the pod OOM-killed. It does not bound everything:
+// requests a client pipelines faster than they are read sit in the kernel's
+// receive buffers outside it. The server is meant to sit behind a reverse proxy
+// that sends one request per connection (traefik in production) and opens a
+// connection only once it has the whole request. Exposed directly, the cap
+// itself can be filled by cheap clients that connect and send nothing or
+// trickle their headers, which starves everyone else; MAX_CONNS=0 turns it off.
 type limitListener struct {
 	net.Listener
 

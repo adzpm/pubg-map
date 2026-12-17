@@ -66,7 +66,7 @@ func dialAndAsk(t *testing.T, addr string) net.Conn {
 
 	t.Cleanup(func() { c.Close() })
 
-	if _, err := io.WriteString(c, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+	if _, err := io.WriteString(c, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
 
