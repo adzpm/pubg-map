@@ -50,6 +50,8 @@ spec:
             # below the memory limit: the Go collector works harder before the kernel kills the pod
             - name: GOMEMLIMIT
               value: {{ .Values.goMemLimit | quote }}
+            - name: MAX_CONNS
+              value: {{ .Values.maxConns | quote }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

@@ -86,7 +86,10 @@ resources:
     memory: 128Mi
 
 probes:
-  # -- Liveness probe; restarts the container when the server stops answering
+  # -- Liveness probe; restarts the container when the server stops answering.
+  # It gives up after 5 failures (at least 42 s): while maxConns connections are
+  # open the probe is not answered either, and the server's timeouts clear a
+  # full cap of stalled clients within 30 s.
   liveness:
     httpGet:
       path: /healthz
@@ -94,7 +97,7 @@ probes:
     initialDelaySeconds: 5
     periodSeconds: 10
     timeoutSeconds: 2
-    failureThreshold: 3
+    failureThreshold: 5
   # -- Readiness probe; gates Service traffic
   readiness:
     httpGet:
@@ -140,8 +143,15 @@ topologySpreadConstraints: []
 # collector works harder before the kernel kills the pod.
 goMemLimit: 100MiB
 
+# -- Connections the server serves at once (MAX_CONNS; 0 for no cap). Further
+# connections wait until one closes. Each costs up to about 125 KiB of the
+# memory limit when its client stops reading; at 256 a flood of 5,000 such
+# clients peaks at about 70 MiB of the 128Mi limit. Raise it together with
+# resources.limits.memory.
+maxConns: 256
+
 # -- Extra environment variables for the container (the server reads LISTEN
-# and WEB_DIR; the image sets both)
+# and WEB_DIR, the image sets both; MAX_CONNS comes from maxConns)
 extraEnv: []
 
 # -- PriorityClass name for the pods

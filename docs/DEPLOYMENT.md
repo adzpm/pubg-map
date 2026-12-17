@@ -11,7 +11,10 @@ The server holds every rule of the site: the pages (`/` and `/<map>` from their 
 headers, gzip for text, conditional and range requests. Each rule is commented in
 [`internal/server`](../internal/server) with the reason it exists. It logs one line per request to stdout in nginx's
 `main` format (probes and tiles excepted) and shuts down gracefully on `SIGTERM`. `LISTEN` (default `:8080`) and
-`WEB_DIR` (default `/app/web` in the image) configure it.
+`WEB_DIR` (default `/app/web` in the image) configure it, and `MAX_CONNS` (default 256, `0` for no cap) caps the
+connections it serves at once: a client that stops reading costs it up to about 125 KiB of kernel and Go memory, so
+without a cap a flood of such clients gets a 128 MiB container OOM-killed. Further connections wait until one closes,
+and no connection keeps a slot for more than 30 s unless its client makes progress.
 
 ## Docker
 

@@ -64,7 +64,7 @@ func TestServeAndShutDown(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		done <- serve(ctx, addr, site(t), &accessLog, slog.New(slog.DiscardHandler), shutdownGrace)
+		done <- serve(ctx, addr, site(t), defaultMaxConns, &accessLog, slog.New(slog.DiscardHandler), shutdownGrace)
 	}()
 
 	waitHealthy(t, addr)
@@ -117,7 +117,7 @@ func TestShutdownGraceOver(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		done <- serve(ctx, addr, site(t), io.Discard, slog.New(slog.DiscardHandler), 100*time.Millisecond)
+		done <- serve(ctx, addr, site(t), defaultMaxConns, io.Discard, slog.New(slog.DiscardHandler), 100*time.Millisecond)
 	}()
 
 	waitHealthy(t, addr)
@@ -151,7 +151,7 @@ func TestServeErrors(t *testing.T) {
 
 	log := slog.New(slog.DiscardHandler)
 
-	if err := serve(t.Context(), freeAddr(t), filepath.Join(t.TempDir(), "missing"), io.Discard, log, time.Second); err == nil {
+	if err := serve(t.Context(), freeAddr(t), filepath.Join(t.TempDir(), "missing"), 0, io.Discard, log, time.Second); err == nil {
 		t.Error("serve with a missing root succeeded")
 	}
 
@@ -161,7 +161,7 @@ func TestServeErrors(t *testing.T) {
 	}
 	defer ln.Close()
 
-	if err := serve(t.Context(), ln.Addr().String(), site(t), io.Discard, log, time.Second); err == nil {
+	if err := serve(t.Context(), ln.Addr().String(), site(t), 0, io.Discard, log, time.Second); err == nil {
 		t.Error("serve on a taken address succeeded")
 	}
 }
@@ -221,6 +221,9 @@ func TestRunArguments(t *testing.T) {
 		{"-nope"},
 		{"healthcheck", "-root", "x"},
 		{"healthcheck", "-listen", freeAddr(t)},
+		{"healthcheck", "-max-conns", "1"},
+		{"-max-conns", "-1"},
+		{"-max-conns", "x"},
 	} {
 		var stderr bytes.Buffer
 		if err := run(t.Context(), args, io.Discard, &stderr); err == nil {
@@ -264,5 +267,13 @@ func TestEnvOr(t *testing.T) {
 
 	if got := envOr("PUBG_MAP_TEST_ENV", "fallback"); got != "fallback" {
 		t.Errorf("envOr with an empty value = %q", got)
+	}
+}
+
+func TestMaxConnsFromEnv(t *testing.T) {
+	t.Setenv("MAX_CONNS", "many")
+
+	if err := run(t.Context(), []string{"-root", site(t)}, io.Discard, io.Discard); err == nil {
+		t.Error("run with MAX_CONNS=many succeeded")
 	}
 }

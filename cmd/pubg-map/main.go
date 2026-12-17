@@ -4,7 +4,9 @@
 //	pubg-map healthcheck       exit 0 if the local server answers /healthz (for Docker HEALTHCHECK)
 //
 // Flags: -listen (env LISTEN, default :8080) and, for serve, -root (env WEB_DIR,
-// default web/dist), the directory with the built site and its tiles.
+// default web/dist), the directory with the built site and its tiles, and
+// -max-conns (env MAX_CONNS, default 256), how many connections are served at
+// once (0: no cap).
 package main
 
 import (
@@ -18,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -39,6 +42,7 @@ const (
 var (
 	errUsage     = errors.New("unexpected argument (commands: serve, healthcheck)")
 	errUnhealthy = errors.New("unhealthy")
+	errMaxConns  = errors.New("max-conns must be 0 (no cap) or more")
 )
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -51,9 +55,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	listen := fs.String("listen", envOr("LISTEN", ":8080"), "address to listen on (env LISTEN)")
 
-	var root *string
+	var (
+		root     *string
+		maxConns *int
+	)
+
 	if cmd == cmdServe {
 		root = fs.String("root", envOr("WEB_DIR", "web/dist"), "directory with the built site (env WEB_DIR)")
+
+		n, err := strconv.Atoi(envOr("MAX_CONNS", strconv.Itoa(defaultMaxConns)))
+		if err != nil {
+			return fmt.Errorf("MAX_CONNS: %w", err)
+		}
+
+		maxConns = fs.Int("max-conns", n, "connections served at once, 0 for no cap (env MAX_CONNS)")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -72,7 +87,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	return serve(ctx, *listen, *root, stdout, slog.New(slog.NewTextHandler(stderr, nil)), shutdownGrace)
+	if *maxConns < 0 {
+		return errMaxConns
+	}
+
+	return serve(ctx, *listen, *root, *maxConns, stdout, slog.New(slog.NewTextHandler(stderr, nil)), shutdownGrace)
 }
 
 func envOr(name, fallback string) string {
@@ -88,38 +107,62 @@ const (
 	// Kubernetes waits 30 s by default before it kills the container.
 	shutdownGrace = 10 * time.Second
 
-	// A client gets 10 s to send its request headers and 30 s for the whole request.
+	// No connection holds one of the maxConns slots for longer than 30 s without
+	// a client that makes progress: 10 s to send the request headers, 20 s for the
+	// rest of the request, 20 s for the answer (the largest file is a few hundred
+	// kilobytes: through the ingress it is written in milliseconds, directly it
+	// needs 12 KB/s), 20 s idle between two requests (nginx kept 65 s), and a
+	// connection the client stops reading from is dropped after 20 s
+	// (setStallTimeout). A flood of stalled clients that fills the cap is
+	// therefore gone 30 s after it stops, sooner than the chart's liveness probe
+	// gives up (5 failures 10 s apart, at least 42 s).
 	readHeaderTimeout = 10 * time.Second
-	readTimeout       = 30 * time.Second
-	// The largest file is a few hundred kilobytes: a minute is plenty even on a bad line.
-	writeTimeout = 60 * time.Second
-	// nginx's keepalive_timeout.
-	idleTimeout = 65 * time.Second
+	readTimeout       = 20 * time.Second
+	writeTimeout      = 20 * time.Second
+	idleTimeout       = 20 * time.Second
+	stallTimeout      = 20 * time.Second
 	// nginx took headers of up to 4 x 8 KiB and a request line of up to 8 KiB; the
 	// handler answers 414 above that (server.requestLineTooLong), so the line must
 	// get through to it.
 	maxHeaderBytes = 32 << 10
 
 	healthcheckTimeout = 3 * time.Second
+
+	// defaultMaxConns is the cap on connections served at once. A client that
+	// stops reading a download costs about 125 KiB (net/http's copy buffer, the
+	// connection's goroutine and buffers, and the kernel's socket buffers, which
+	// count against the container's memory limit but not against GOMEMLIMIT):
+	// with no cap, about 800 such clients get a 128 MiB container OOM-killed.
+	// At 256 a flood of 5,000 of them peaks at about 70 MiB (512: 120 MiB, too
+	// close to the limit).
+	defaultMaxConns = 256
 )
 
 // serve runs the server until ctx is cancelled, then gives the requests in
 // flight grace to finish.
-func serve(ctx context.Context, listen, root string, accessLog io.Writer, log *slog.Logger, grace time.Duration) error {
+func serve(
+	ctx context.Context, listen, root string, maxConns int, accessLog io.Writer, log *slog.Logger, grace time.Duration,
+) error {
 	site, err := server.New(root, accessLog)
 	if err != nil {
 		return err
 	}
 	defer site.Close()
 
-	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", listen)
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error { return setStallTimeout(c, stallTimeout) }}
+
+	ln, err := lc.Listen(ctx, "tcp", listen)
 	if err != nil {
 		return err
 	}
 
+	if maxConns > 0 {
+		ln = limitConns(ln, maxConns)
+	}
+
 	srv := httpServer(site)
 
-	log.Info("listening", "addr", ln.Addr().String(), "root", root)
+	log.Info("listening", "addr", ln.Addr().String(), "root", root, "max_conns", maxConns)
 
 	errc := make(chan error, 1)
 
