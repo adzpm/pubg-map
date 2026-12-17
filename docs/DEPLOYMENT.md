@@ -22,10 +22,10 @@ one request per connection and opens it only once it has the whole request, as t
 directly, the cap can be filled by cheap idle clients (connect and send nothing, or trickle the headers), which
 starves everyone else; there, put a proxy in front or set `MAX_CONNS=0`.
 
-`HEALTH_LISTEN` (default `:8081`) is a second listener for the liveness probe. It answers only `/healthz`, to `GET`
-and `HEAD` (anything else 404), logs nothing and is outside the connection cap. A flood that fills the cap therefore
-fails readiness on the main port, which takes the pod out of the Service until the queue has drained, but does not get
-it restarted. If either listener cannot bind, the server exits with an error. `/healthz` on the main port answers as
+`HEALTH_LISTEN` (default `:8081`) is a second listener for the liveness probe. It answers `/healthz` to `GET` and
+`HEAD` and every other request with 404, except `OPTIONS *`, which net/http itself answers with an empty 200. It logs
+nothing and is outside the connection cap. A flood that fills the cap therefore fails readiness on the main port, which
+takes the pod out of the Service until the queue has drained, but does not get it restarted. If either listener cannot bind, the server exits with an error. `/healthz` on the main port answers as
 before, and the image's `HEALTHCHECK` (`pubg-map healthcheck`) asks that one, on `LISTEN`: Docker only reports the
 health status and restarts nothing on it, so it should say whether the site answers.
 

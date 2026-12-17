@@ -139,8 +139,8 @@ const (
 	// connection's goroutine and buffers, and the kernel's socket buffers, which
 	// count against the container's memory limit but not against GOMEMLIMIT):
 	// with no cap, about 800 such clients get a 128 MiB container OOM-killed.
-	// At 256 a flood of 5,000 of them peaks at about 80 MiB (512: 120 MiB, too
-	// close to the limit).
+	// At 256 a flood of 2,500 to 5,000 of them peaked at 65 to 86 MiB across
+	// runs, up to about 90 MiB (512: 120 MiB, too close to the limit).
 	defaultMaxConns = 256
 )
 

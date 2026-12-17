@@ -20,7 +20,8 @@ const (
 	healthMaxHeaderBytes    = 4 << 10
 )
 
-// healthServer answers GET and HEAD /healthz with "ok", anything else with 404.
+// healthServer answers GET and HEAD /healthz with "ok", anything else with 404
+// (except OPTIONS *, which net/http answers itself with an empty 200).
 func healthServer() *http.Server {
 	return &http.Server{
 		Handler:           http.HandlerFunc(healthz),
