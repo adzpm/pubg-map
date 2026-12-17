@@ -37,6 +37,19 @@ func (rw *recorder) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// ReadFrom hands a whole body to the connection's own ReadFrom, so a file goes
+// out with sendfile instead of through a 32 KiB copy buffer per answer.
+func (rw *recorder) ReadFrom(src io.Reader) (int64, error) {
+	if rw.status == 0 {
+		rw.status = http.StatusOK
+	}
+
+	n, err := io.Copy(rw.ResponseWriter, src)
+	rw.bytes += n
+
+	return n, err
+}
+
 // Unwrap lets http.ResponseController reach the connection.
 func (rw *recorder) Unwrap() http.ResponseWriter {
 	return rw.ResponseWriter

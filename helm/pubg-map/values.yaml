@@ -136,6 +136,10 @@ affinity: {}
 # -- Topology spread constraints for the pods
 topologySpreadConstraints: []
 
+# -- GOMEMLIMIT of the server; keep it below resources.limits.memory, so the Go
+# collector works harder before the kernel kills the pod.
+goMemLimit: 100MiB
+
 # -- Extra environment variables for the container (the server reads LISTEN
 # and WEB_DIR; the image sets both)
 extraEnv: []

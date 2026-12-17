@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -54,106 +55,31 @@ func acceptsGzip(r *http.Request) bool {
 	return acceptEncodingHasGzip(ae)
 }
 
-// acceptEncodingHasGzip is a port of nginx's ngx_http_gzip_accept_encoding: the
-// first "gzip" token (any letter case) counts, unless its q-value is zero.
+// acceptEncodingHasGzip reports whether the Accept-Encoding list names gzip
+// (in any letter case) without refusing it with q=0.
 func acceptEncodingHasGzip(ae string) bool {
-	var i int
-
-	lower := strings.ToLower(ae)
-	from := 0
-
-	for {
-		j := strings.Index(lower[from:], "gzip")
-		if j < 0 {
-			return false
-		}
-
-		i = from + j
-		if i == 0 || lower[i-1] == ',' || lower[i-1] == ' ' {
-			break
-		}
-
-		from = i + len("gzip")
-	}
-
-	rest := lower[i+len("gzip"):]
-
-	for k := range len(rest) {
-		switch rest[k] {
-		case ',':
-			return true
-		case ' ':
-		case ';':
-			return quantityAllows(rest[k+1:])
-		default:
-			return false
+	for item := range strings.SplitSeq(ae, ",") {
+		name, params, _ := strings.Cut(item, ";")
+		if strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			return !refused(params)
 		}
 	}
 
-	return true
+	return false
 }
 
-// quantityAllows reads the parameters after "gzip;" and reports whether they
-// leave it acceptable: only "q=<non-zero>" does.
-func quantityAllows(params string) bool {
-	for k := range len(params) {
-		switch params[k] {
-		case 'q':
-			rest := params[k+1:]
-			if len(rest) < 2 || rest[0] != '=' {
-				return false
-			}
+// refused reports whether the parameters of a coding carry a q-value of zero.
+func refused(params string) bool {
+	for param := range strings.SplitSeq(params, ";") {
+		key, value, _ := strings.Cut(param, "=")
+		if strings.EqualFold(strings.TrimSpace(key), "q") {
+			q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
 
-			return gzipQuantity(rest[1:]) != 0
-		case ' ':
-		default:
-			return false
+			return err == nil && q == 0
 		}
 	}
 
-	return true
-}
-
-// gzipQuantity is nginx's ngx_http_gzip_quantity: a q-value as a number that is
-// zero for "0", "0.0", "0.000" and anything it cannot read.
-func gzipQuantity(q string) int {
-	if q == "" || (q[0] != '0' && q[0] != '1') {
-		return 0
-	}
-
-	n := int(q[0]-'0') * 100
-	if len(q) == 1 {
-		return n
-	}
-
-	switch q[1] {
-	case ',', ' ':
-		return n
-	case '.':
-	default:
-		return 0
-	}
-
-	digits := 0
-
-	for _, c := range []byte(q[2:]) {
-		if c == ',' || c == ' ' {
-			break
-		}
-
-		if c < '0' || c > '9' {
-			return 0
-		}
-
-		n += int(c - '0')
-		digits++
-	}
-
-	if n > 100 || digits > 3 {
-		return 0
-	}
-
-	return n
+	return false
 }
 
 var gzipWriters = sync.Pool{

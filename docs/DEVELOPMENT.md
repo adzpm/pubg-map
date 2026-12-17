@@ -18,6 +18,7 @@ task serve      # build the site and serve web/dist with it on :8080, as the ima
 task go:test    # go vet, go test -race
 task go:lint    # golangci-lint v2.16.0 (.golangci.yml), formatting included
 task go:fmt     # gofmt + goimports
+task go:vuln    # govulncheck v1.11.0: known vulnerabilities in the Go standard library the code calls
 task parity     # build the working tree's image and the last nginx one (v0.3.5), compare them request by request
 ```
 
@@ -25,9 +26,9 @@ task parity     # build the working tree's image and the last nginx one (v0.3.5)
 conditional requests, other methods) and compares status, headers and body; the differences that are intended are
 listed with their reason in [`scripts/parity/main.go`](../scripts/parity/main.go), any other fails it.
 
-CI runs `lint`, `format:check`, `test` and `build` on Node 26, vets, tests and lints the Go code, scans `go.mod` and the
-lockfiles with Trivy, builds the Docker image and scans it, and lints/templates the Helm chart on every pull request
-and push to `main`. Tagged `vX.Y.Z` releases push the multi-arch image to `registry.adz.pm/adzpm/pubg-map`, push the
+CI runs `lint`, `format:check`, `test` and `build` on Node 26, vets, tests, lints and govulnchecks the Go code, scans
+the npm lockfiles with Trivy, builds the Docker image and scans it (which is where Trivy sees the Go standard library),
+and lints/templates the Helm chart on every pull request and push to `main`. Tagged `vX.Y.Z` releases push the multi-arch image to `registry.adz.pm/adzpm/pubg-map`, push the
 chart to `oci://registry.adz.pm/adzpm/charts/pubg-map` and create a GitHub Release with the Windows x64 overlay
 binaries attached.
 

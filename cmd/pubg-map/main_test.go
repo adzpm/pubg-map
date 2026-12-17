@@ -64,7 +64,7 @@ func TestServeAndShutDown(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		done <- serve(ctx, addr, site(t), &accessLog, slog.New(slog.DiscardHandler))
+		done <- serve(ctx, addr, site(t), &accessLog, slog.New(slog.DiscardHandler), shutdownGrace)
 	}()
 
 	waitHealthy(t, addr)
@@ -107,12 +107,51 @@ func TestServeAndShutDown(t *testing.T) {
 	}
 }
 
+// A connection that is still busy when the grace is over is cut, and serve
+// still returns cleanly: SIGTERM must not end in exit status 1.
+func TestShutdownGraceOver(t *testing.T) {
+	t.Parallel()
+
+	addr := freeAddr(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+
+	go func() {
+		done <- serve(ctx, addr, site(t), io.Discard, slog.New(slog.DiscardHandler), 100*time.Millisecond)
+	}()
+
+	waitHealthy(t, addr)
+
+	// half a request: the connection is active and stays so until ReadHeaderTimeout
+	conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: x\r\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not return after the grace")
+	}
+}
+
 func TestServeErrors(t *testing.T) {
 	t.Parallel()
 
 	log := slog.New(slog.DiscardHandler)
 
-	if err := serve(t.Context(), freeAddr(t), filepath.Join(t.TempDir(), "missing"), io.Discard, log); err == nil {
+	if err := serve(t.Context(), freeAddr(t), filepath.Join(t.TempDir(), "missing"), io.Discard, log, time.Second); err == nil {
 		t.Error("serve with a missing root succeeded")
 	}
 
@@ -122,7 +161,7 @@ func TestServeErrors(t *testing.T) {
 	}
 	defer ln.Close()
 
-	if err := serve(t.Context(), ln.Addr().String(), site(t), io.Discard, log); err == nil {
+	if err := serve(t.Context(), ln.Addr().String(), site(t), io.Discard, log, time.Second); err == nil {
 		t.Error("serve on a taken address succeeded")
 	}
 }

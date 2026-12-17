@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -460,8 +461,7 @@ func TestCacheControlOnlyOnSuccess(t *testing.T) {
 		{"/assets/tiles/erangel/0/0/0.webp", nil, http.StatusOK, immutable},
 		{"/assets/tiles/erangel/0/0/0.webp", []string{"Range: bytes=0-1"}, http.StatusPartialContent, immutable},
 		{"/assets/tiles/erangel/0/0/0.webp", []string{"If-Modified-Since: " + lastModified}, http.StatusNotModified, immutable},
-		// nginx added Cache-Control before its range filter turned the answer into a 416
-		{"/assets/tiles/erangel/0/0/0.webp", []string{"Range: bytes=9999-"}, http.StatusRequestedRangeNotSatisfiable, immutable},
+		{"/assets/tiles/erangel/0/0/0.webp", []string{"Range: bytes=9999-"}, http.StatusRequestedRangeNotSatisfiable, absent},
 		{"/assets/tiles/erangel/0/0/0.webp", []string{`If-Match: "x"`}, http.StatusPreconditionFailed, absent},
 		{"/assets/tiles/erangel/9/9/9.webp", nil, http.StatusNotFound, absent},
 		{"/assets/index-old.js", nil, http.StatusNotFound, absent},
@@ -664,10 +664,10 @@ func TestAcceptEncoding(t *testing.T) {
 		"gzip;q=0":            false,
 		"gzip;q=0.0":          false,
 		"gzip;q=0.000":        false,
-		"gzip;q=1.5":          false,
-		"gzip;q=0.0001":       false,
-		"gzip;q=":             false,
-		"gzip;level=1":        false,
+		"gzip;q=1.5":          true,
+		"gzip;q=0.0001":       true,
+		"gzip;q=":             true,
+		"gzip;level=1":        true,
 		"gzip;q=0, deflate":   false,
 		"identity, gzip;q=0":  false,
 		"gzip;q=0.5, deflate": true,
@@ -681,6 +681,10 @@ func TestAcceptEncoding(t *testing.T) {
 		" gzip":               true,
 		"gzip ":               true,
 		"gzip ,br":            true,
+		"GZIP;Q=0":            false,
+		"gzip; q=0":           false,
+		"gzip ;q=0":           false,
+		"gzip;q=0;x=1":        false,
 	}
 
 	for ae, want := range tests {
@@ -776,63 +780,57 @@ func TestRanges(t *testing.T) {
 	etag := etagOf("robots.txt")
 	full := fixture["robots.txt"]
 	size := lenOf("robots.txt")
+	many := func(n int) string { return "Range: bytes=" + strings.TrimSuffix(strings.Repeat("-1,", n), ",") }
 
 	tests := []struct {
-		name    string
-		method  string
-		target  string
-		headers []string
-		status  int
-		body    string
-		want    map[string]string
+		name      string
+		method    string
+		target    string
+		headers   []string
+		status    int
+		body      string
+		multipart bool
+		want      map[string]string
 	}{
 		{
 			name: "first bytes", target: robots, headers: []string{"Range: bytes=0-9"},
 			status: http.StatusPartialContent, body: full[:10],
 			want: map[string]string{
 				"Content-Range": "bytes 0-9/" + size, "Content-Length": "10", "Content-Type": "text/plain",
-				"Accept-Ranges": absent, "ETag": etag, "Last-Modified": lastModified,
+				"ETag": etag, "Last-Modified": lastModified,
 			},
 		},
 		{name: "suffix", target: robots, headers: []string{"Range: bytes=-5"}, status: http.StatusPartialContent, body: full[len(full)-5:]},
 		{name: "open end", target: robots, headers: []string{"Range: bytes=20-"}, status: http.StatusPartialContent, body: full[20:]},
 		{
 			name: "end past the file is clipped", target: robots, headers: []string{"Range: bytes=10-999"},
-			status: http.StatusPartialContent, body: full[10:], want: map[string]string{"Content-Range": "bytes 10-" + strconv.Itoa(len(full)-1) + "/" + size},
+			status: http.StatusPartialContent, body: full[10:],
+			want: map[string]string{"Content-Range": "bytes 10-" + strconv.Itoa(len(full)-1) + "/" + size},
 		},
 		{name: "suffix longer than the file", target: robots, headers: []string{"Range: bytes=-999"}, status: http.StatusPartialContent, body: full},
-		{name: "unit in capitals", target: robots, headers: []string{"Range: BYTES=0-1"}, status: http.StatusPartialContent, body: full[:2]},
-		{name: "spaces", target: robots, headers: []string{"Range: bytes= 0 - 1"}, status: http.StatusPartialContent, body: full[:2]},
 		{
 			name: "HEAD", method: http.MethodHead, target: robots, headers: []string{"Range: bytes=0-9"},
 			status: http.StatusPartialContent, body: "", want: map[string]string{"Content-Length": "10"},
 		},
-		{
-			name: "two ranges", target: robots, headers: []string{"Range: bytes=0-1,5-6"},
-			status: http.StatusPartialContent,
-			body: "\r\n--B\r\nContent-Type: text/plain\r\nContent-Range: bytes 0-1/" + size + "\r\n\r\nUs" +
-				"\r\n--B\r\nContent-Type: text/plain\r\nContent-Range: bytes 5-6/" + size + "\r\n\r\nag\r\n--B--\r\n",
-		},
-		{name: "unknown unit", target: robots, headers: []string{"Range: items=0-1"}, status: http.StatusOK, body: full,
-			want: map[string]string{"Accept-Ranges": "bytes"}},
+		{name: "two ranges", target: robots, headers: []string{"Range: bytes=0-1,5-6"}, status: http.StatusPartialContent, multipart: true},
+		{name: "unknown unit", target: robots, headers: []string{"Range: items=0-1"}, status: http.StatusRequestedRangeNotSatisfiable},
 		{name: "ranges larger than the file", target: robots, headers: []string{"Range: bytes=0-20,0-20"}, status: http.StatusOK, body: full},
-		{name: "-0", target: robots, headers: []string{"Range: bytes=-0"}, status: http.StatusRequestedRangeNotSatisfiable},
 		{
-			name: "start past the end", target: robots, headers: []string{"Range: bytes=24-"},
-			status: http.StatusRequestedRangeNotSatisfiable, body: errorPage(http.StatusRequestedRangeNotSatisfiable),
+			name: "more than 200 ranges are the whole file", target: "/assets/index-abc.js", headers: []string{many(201)},
+			status: http.StatusOK, body: fixture["assets/index-abc.js"],
+		},
+		{
+			name: "11000 ranges are the whole file", target: "/assets/index-abc.js", headers: []string{many(11000)},
+			status: http.StatusOK, body: fixture["assets/index-abc.js"],
+		},
+		{
+			name: "start past the end", target: robots, headers: []string{"Range: bytes=" + size + "-"},
+			status: http.StatusRequestedRangeNotSatisfiable,
 			want: map[string]string{
-				"Content-Range": "bytes */" + size, "Content-Type": textHTML, "ETag": absent, "Last-Modified": absent,
+				"Content-Range": "bytes */" + size, "ETag": absent, "Last-Modified": absent, "Cache-Control": absent,
 			},
 		},
 		{name: "syntax error", target: robots, headers: []string{"Range: bytes=abc"}, status: http.StatusRequestedRangeNotSatisfiable},
-		{name: "reversed", target: robots, headers: []string{"Range: bytes=5-2"}, status: http.StatusRequestedRangeNotSatisfiable},
-		{name: "trailing junk", target: robots, headers: []string{"Range: bytes=0-1 x"}, status: http.StatusRequestedRangeNotSatisfiable},
-		{name: "empty item", target: robots, headers: []string{"Range: bytes=,0-1"}, status: http.StatusRequestedRangeNotSatisfiable},
-		{name: "overflow", target: robots, headers: []string{"Range: bytes=99999999999999999999-"}, status: http.StatusRequestedRangeNotSatisfiable},
-		{
-			name: "one satisfiable", target: robots, headers: []string{"Range: bytes=0-1,99-"},
-			status: http.StatusPartialContent, body: full[:2],
-		},
 		{name: "If-Range ETag", target: robots, headers: []string{"Range: bytes=0-1", "If-Range: " + etag}, status: http.StatusPartialContent},
 		{name: "If-Range other ETag", target: robots, headers: []string{"Range: bytes=0-1", `If-Range: "x"`}, status: http.StatusOK, body: full},
 		{name: "If-Range weak", target: robots, headers: []string{"Range: bytes=0-1", "If-Range: W/" + etag}, status: http.StatusOK},
@@ -840,12 +838,11 @@ func TestRanges(t *testing.T) {
 		{name: "If-Range other date", target: robots, headers: []string{"Range: bytes=0-1", "If-Range: Mon, 01 Jan 2024 00:00:00 GMT"}, status: http.StatusOK},
 		{name: "not on the 404 page", target: "/nope", headers: []string{"Range: bytes=0-1"}, status: http.StatusNotFound},
 		{
-			name: "416 keeps Cache-Control and Vary", target: "/", headers: []string{"Range: bytes=9999-"},
-			status: http.StatusRequestedRangeNotSatisfiable,
-			want:   map[string]string{"Cache-Control": "no-cache", "Vary": "Accept-Encoding"},
+			name: "ignored when compressed", target: "/", headers: []string{"Range: bytes=0-1", "Accept-Encoding: gzip"},
+			status: http.StatusOK, body: fixture["index.html"],
 		},
 		{
-			name: "206 keeps Vary", target: "/", headers: []string{"Range: bytes=0-1"},
+			name: "206 keeps Vary and Cache-Control", target: "/", headers: []string{"Range: bytes=0-1"},
 			status: http.StatusPartialContent, want: map[string]string{"Vary": "Accept-Encoding", "Cache-Control": "no-cache"},
 		},
 	}
@@ -867,17 +864,12 @@ func TestRanges(t *testing.T) {
 			checkHeaders(t, res, tt.want)
 
 			got := body(t, res)
-			if cl := res.Header.Get("Content-Length"); method == http.MethodGet && cl != strconv.Itoa(len(got)) {
+			if cl := res.Header.Get("Content-Length"); method == http.MethodGet && cl != "" && cl != strconv.Itoa(len(got)) {
 				t.Errorf("Content-Length %s, body of %d bytes", cl, len(got))
 			}
 
-			if ct := res.Header.Get("Content-Type"); strings.HasPrefix(ct, "multipart/byteranges; boundary=") {
-				b := strings.TrimPrefix(ct, "multipart/byteranges; boundary=")
-				if len(b) != 20 {
-					t.Errorf("boundary %q", b)
-				}
-
-				got = strings.ReplaceAll(got, b, "B")
+			if isMultipart := strings.HasPrefix(res.Header.Get("Content-Type"), "multipart/byteranges; boundary="); isMultipart != tt.multipart {
+				t.Errorf("Content-Type %q, multipart: %v", res.Header.Get("Content-Type"), tt.multipart)
 			}
 
 			if tt.body != "" && got != tt.body {
@@ -886,6 +878,57 @@ func TestRanges(t *testing.T) {
 		})
 	}
 }
+
+// A Range header with thousands of parts must cost no more than the whole file:
+// the hand-written range code this server once had allocated hundreds of
+// megabytes for one such request, and a few slow clients killed the pod.
+//
+//nolint:paralleltest // it measures the allocations of the whole process, nothing may run beside it
+func TestManyRangesAllocateLittle(t *testing.T) {
+	s, dir := newTestServer(t, nil)
+
+	big := strings.Repeat("x", 300<<10)
+	if err := os.WriteFile(filepath.Join(dir, "assets", "big.js"), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	const limit = 1 << 20
+
+	for _, n := range []int{2, 200, 1200, 11000} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/assets/big.js", nil)
+		r.Header.Set("Range", "bytes="+strings.TrimSuffix(strings.Repeat("-1,", n), ","))
+
+		w := &discard{header: http.Header{}}
+
+		var before, after runtime.MemStats
+
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		s.ServeHTTP(w, r)
+		runtime.ReadMemStats(&after)
+
+		alloc := after.TotalAlloc - before.TotalAlloc
+		t.Logf("%d ranges: %d bytes, status %d", n, alloc, w.status)
+
+		if alloc > limit {
+			t.Errorf("%d ranges: %d bytes allocated, want at most %d", n, alloc, limit)
+		}
+
+		if w.status != http.StatusPartialContent && w.status != http.StatusOK {
+			t.Errorf("%d ranges: status %d", n, w.status)
+		}
+	}
+}
+
+// discard is a ResponseWriter that keeps nothing of the body.
+type discard struct {
+	header http.Header
+	status int
+}
+
+func (d *discard) Header() http.Header         { return d.header }
+func (d *discard) WriteHeader(status int)      { d.status = status }
+func (d *discard) Write(b []byte) (int, error) { return len(b), nil }
 
 func TestMatchETag(t *testing.T) {
 	t.Parallel()
@@ -915,51 +958,6 @@ func TestMatchETag(t *testing.T) {
 	for _, tt := range tests {
 		if got := matchETag(tt.list, etag, tt.weak); got != tt.want {
 			t.Errorf("matchETag(%q, weak=%v) = %v, want %v", tt.list, tt.weak, got, tt.want)
-		}
-	}
-}
-
-func TestParseRangeSpec(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		spec    string
-		size    int64
-		ranges  []byteRange
-		outcome rangeOutcome
-	}{
-		{"0-9", 100, []byteRange{{0, 10}}, rangeOK},
-		{"90-", 100, []byteRange{{90, 100}}, rangeOK},
-		{"-10", 100, []byteRange{{90, 100}}, rangeOK},
-		{"0-0", 100, []byteRange{{0, 1}}, rangeOK},
-		{"0-1,5-6", 100, []byteRange{{0, 2}, {5, 7}}, rangeOK},
-		{"5-6,0-1", 100, []byteRange{{5, 7}, {0, 2}}, rangeOK},
-		{"0-200", 100, []byteRange{{0, 100}}, rangeOK},
-		{"100-", 100, nil, rangeUnsatisfiable},
-		{"-0", 100, nil, rangeUnsatisfiable},
-		{"0-", 0, nil, rangeNone},
-		{"0-60,0-60", 100, nil, rangeNone},
-		{"x", 100, nil, rangeUnsatisfiable},
-		{"1-0", 100, nil, rangeUnsatisfiable},
-		{"0-1,", 100, nil, rangeUnsatisfiable},
-		{"--1", 100, nil, rangeUnsatisfiable},
-		{"9223372036854775807-", 100, nil, rangeUnsatisfiable},
-		{"9223372036854775808-", 100, nil, rangeUnsatisfiable},
-		{"0-9223372036854775807", 100, []byteRange{{0, 100}}, rangeOK},
-	}
-
-	for _, tt := range tests {
-		ranges, outcome := parseRangeSpec(tt.spec, tt.size)
-		if outcome != tt.outcome || len(ranges) != len(tt.ranges) {
-			t.Errorf("parseRangeSpec(%q, %d) = %v, %v; want %v, %v", tt.spec, tt.size, ranges, outcome, tt.ranges, tt.outcome)
-
-			continue
-		}
-
-		for i := range ranges {
-			if ranges[i] != tt.ranges[i] {
-				t.Errorf("parseRangeSpec(%q, %d) = %v; want %v", tt.spec, tt.size, ranges, tt.ranges)
-			}
 		}
 	}
 }

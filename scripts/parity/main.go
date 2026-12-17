@@ -68,7 +68,13 @@ func run() error {
 		return err
 	}
 
+	biggest, err := largestScript(a, paths)
+	if err != nil {
+		return err
+	}
+
 	reqs := buildRequests(paths)
+	reqs = append(reqs, manyRanges(biggest)...)
 
 	var identical, acceptedCount, unexplained int
 
@@ -498,6 +504,48 @@ func sampleTiles(dir string) ([]string, error) {
 
 const gz = "Accept-Encoding: gzip"
 
+// largestScript is the largest JavaScript file of the site, by Content-Length.
+func largestScript(t *target, paths []string) (string, error) {
+	best, size := "", int64(-1)
+
+	for _, p := range paths {
+		if !strings.HasSuffix(p, ".js") {
+			continue
+		}
+
+		res, err := t.raw(http.MethodHead, p, "HTTP/1.1", nil)
+		if err != nil {
+			return "", err
+		}
+
+		if n, err := strconv.ParseInt(res.header.Get("Content-Length"), 10, 64); err == nil && n > size {
+			best, size = p, n
+		}
+	}
+
+	return best, nil
+}
+
+// manyRanges asks the largest script for about 1,200 and 11,000 ranges at once:
+// a request that once made the server allocate hundreds of megabytes. nginx
+// answers the first with the whole file (its guard against many ranges) and
+// the second with 400 (its header line limit); the server must answer both
+// with the whole file and stay small.
+func manyRanges(p string) []request {
+	reqs := make([]request, 0, 6)
+
+	for _, n := range []int{1200, 11000} {
+		rg := "Range: bytes=" + strings.TrimSuffix(strings.Repeat("-1,", n), ",")
+		reqs = append(reqs,
+			request{method: http.MethodGet, target: p, proto: "HTTP/1.1", headers: []string{rg}},
+			request{method: http.MethodGet, target: p, proto: "HTTP/1.1", headers: []string{rg, gz}},
+			request{method: http.MethodHead, target: p, proto: "HTTP/1.1", headers: []string{rg}},
+		)
+	}
+
+	return reqs
+}
+
 func buildRequests(paths []string) []request {
 	var reqs []request
 
@@ -689,11 +737,38 @@ func accepted(rq request, a, b *response, diffs []string) (string, bool) {
 		strings.HasPrefix(b.header.Get("Content-Type"), "text/plain"):
 		return "malformed percent-escape: net/http answers 400 itself, without the security headers", true
 
+	case odd(rq, "Range", plainRange) || a.status == http.StatusRequestedRangeNotSatisfiable:
+		return "multipart, malformed or unsatisfiable Range (net/http's ServeContent: its own multipart " +
+			"layout and 416, more than 200 parts answered with the whole file)", true
+
+	case odd(rq, "Accept-Encoding", plainAcceptEncoding):
+		return "Accept-Encoding no browser sends (q-values above 1, unknown parameters): " +
+			"a simple token check instead of nginx's parser", true
+
 	case a.status == b.status && builtinPage(a) && builtinPage(b) && only("Content-Length", "body"):
 		return "built-in status page (" + http.StatusText(a.status) + "): no nginx signature line", true
 	}
 
 	return "", false
+}
+
+// What browsers send: one range of the plain forms, and Accept-Encoding lists
+// with q-values from 0 to 1 and no other parameters.
+var (
+	plainRange          = regexp.MustCompile(`^bytes=(\d+-\d*|-\d+)$`)
+	coding              = `[A-Za-z*-]+(\s*;\s*q=(0(\.\d{0,3})?|1(\.0{0,3})?))?`
+	plainAcceptEncoding = regexp.MustCompile(`^\s*` + coding + `(\s*,\s*` + coding + `)*\s*$`)
+)
+
+// odd reports whether rq carries the header name in a form re does not match.
+func odd(rq request, name string, re *regexp.Regexp) bool {
+	for _, h := range rq.headers {
+		if v, ok := strings.CutPrefix(h, name+": "); ok && !re.MatchString(v) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // isAssetPath reports whether the request target lies under /assets/ once

@@ -72,7 +72,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	return serve(ctx, *listen, *root, stdout, slog.New(slog.NewTextHandler(stderr, nil)))
+	return serve(ctx, *listen, *root, stdout, slog.New(slog.NewTextHandler(stderr, nil)), shutdownGrace)
 }
 
 func envOr(name, fallback string) string {
@@ -103,7 +103,9 @@ const (
 	healthcheckTimeout = 3 * time.Second
 )
 
-func serve(ctx context.Context, listen, root string, accessLog io.Writer, log *slog.Logger) error {
+// serve runs the server until ctx is cancelled, then gives the requests in
+// flight grace to finish.
+func serve(ctx context.Context, listen, root string, accessLog io.Writer, log *slog.Logger, grace time.Duration) error {
 	site, err := server.New(root, accessLog)
 	if err != nil {
 		return err
@@ -132,11 +134,20 @@ func serve(ctx context.Context, listen, root string, accessLog io.Writer, log *s
 	log.Info("shutting down")
 
 	// ctx is cancelled already; keep its values but give requests in flight time to finish
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grace)
 	defer cancel()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return err
+		if !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+
+		// A connection still busy when the grace is over (a slow download, a client
+		// that never finishes its request) is cut: stopping is what SIGTERM asked
+		// for, so this is a clean exit, not a failure.
+		log.Warn("shutdown grace is over, closing the connections still open")
+
+		_ = srv.Close()
 	}
 
 	if err := <-errc; !errors.Is(err, http.ErrServerClosed) {

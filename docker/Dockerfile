@@ -30,8 +30,11 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w" -o /out/pubg-map ./cmd/pubg-map
 
 # The runtime image is distroless: the static binary and the site, no shell, no
-# package manager, nothing that needs OS upgrades.
-FROM gcr.io/distroless/static-debian13:nonroot
+# package manager, nothing that needs OS upgrades. Pinned by digest (the
+# multi-arch index of the tag) so the image Release pushes is built on the base
+# its scan job scanned, even if the tag moves in between; the digest is bumped
+# with the dependency updates.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 LABEL org.opencontainers.image.title="pubg-map" \
       org.opencontainers.image.description="Interactive PUBG maps — static Vue 3 + Leaflet SPA served by a small Go static file server" \

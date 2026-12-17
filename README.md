@@ -48,8 +48,8 @@ The dev server starts on [http://localhost:5180](http://localhost:5180) with HMR
 ## Installation
 
 Prerequisites: [Node.js](https://nodejs.org) >= 24 and [Task](https://taskfile.dev). `curl` is needed to refresh the
-tiles, `libvips` only to tile your own PNGs, [Go](https://go.dev) 1.27 only to run the image's server locally
-(`task serve`).
+tiles, `libvips` only to tile your own PNGs, [Go](https://go.dev) 1.27 only for the image's server: to run it locally
+(`task serve`) and to test, lint and compare it (`task go:test`, `task go:lint`, `task parity`).
 
 Without Task:
 

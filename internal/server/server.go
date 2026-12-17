@@ -327,7 +327,9 @@ func normalize(p string) (string, bool) {
 
 // open opens the regular file at the normalized path p. Directories, dotfiles
 // and anything that cannot be opened count as missing: no directory listings,
-// no .git or .env, ever.
+// no .git or .env, ever. That also keeps /.well-known/ from ever being served,
+// which is fine here: the site publishes nothing there, and cert-manager answers
+// its ACME challenges from a solver pod of its own, not through this server.
 func (s *Server) open(p string) (*os.File, bool) {
 	if strings.HasSuffix(p, "/") || strings.Contains(p, "/.") {
 		return nil, false

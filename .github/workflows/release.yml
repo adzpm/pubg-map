@@ -17,8 +17,9 @@ permissions:
   contents: read
 
 jobs:
-  # Trivy gate before anything is pushed or published: go.mod and the
-  # dependency lockfiles, then the image of each release platform. It runs
+  # Trivy gate before anything is pushed or published: the dependency
+  # lockfiles, then the image of each release platform (which is where the Go
+  # standard library compiled into the server shows up). It runs
   # without the registry credentials; the image job below rebuilds from the
   # same gha layer cache and pushes.
   scan:
@@ -40,9 +41,9 @@ jobs:
           version: v0.77.0
           cache: true
 
-      # go.mod (the Go version, so the standard library the server is built
-      # with) and the npm lockfiles; dev dependencies included: the overlay
-      # ships Electron, which is one
+      # the npm lockfiles, dev dependencies included: the overlay ships
+      # Electron, which is one. The Go standard library is not seen here
+      # (Trivy does not read it from go.mod); the image scans below see it.
       - name: Scan dependencies (fixable HIGH/CRITICAL)
         run: >-
           trivy fs --scanners vuln --include-dev-deps

@@ -34,6 +34,11 @@ jobs:
       - name: Test
         run: go test -race ./cmd/... ./internal/... ./scripts/...
 
+      # known vulnerabilities in the Go standard library and modules the code
+      # actually calls: the source-side gate (Trivy sees the stdlib only in the image)
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./cmd/... ./internal/... ./scripts/...
+
       # formatting (gofmt, goimports) is checked by the same run
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -115,9 +120,10 @@ jobs:
           version: v0.77.0
           cache: true
 
-      # go.mod (the Go version, so the standard library the server is built
-      # with) and the npm lockfiles; dev dependencies included: the overlay
-      # ships Electron, which is one
+      # the npm lockfiles, dev dependencies included: the overlay ships
+      # Electron, which is one. Trivy does not see the Go standard library in
+      # go.mod: govulncheck in the Go job checks the Go source, and the image
+      # scan below sees the standard library compiled into the server.
       - name: Scan dependencies (fixable HIGH/CRITICAL)
         run: >-
           trivy fs --scanners vuln --include-dev-deps

@@ -1,9 +1,9 @@
 name: Trivy
 
 # Daily scan of the repo and of the released container image:
-# - go.mod (the Go version of the server) and the npm lockfiles of web/ and
-#   overlay/, dev dependencies included (the overlay ships Electron, which is
-#   one);
+# - the npm lockfiles of web/ and overlay/, dev dependencies included (the
+#   overlay ships Electron, which is one); Trivy does not read the Go standard
+#   library from go.mod, the image scan below sees it;
 # - the image of the latest GitHub release, as pushed to registry.adz.pm (what
 #   the cluster runs), both release platforms: the distroless base and the Go
 #   standard library compiled into the server. A fixed version of either only

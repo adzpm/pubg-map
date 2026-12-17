@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// serveFile answers with the file f, found at the path p, the way nginx's static
-// module and its filters did, in their order: preconditions (412, 304), then
+// serveFile answers with the file f, found at the path p, in the order nginx's
+// static module and its filters had: preconditions (412, 304), then
 // Cache-Control, then compression, then ranges.
 func serveFile(w http.ResponseWriter, r *http.Request, f *os.File, p string) {
 	info, err := f.Stat()
@@ -57,37 +57,43 @@ func serveFile(w http.ResponseWriter, r *http.Request, f *os.File, p string) {
 	serveUncompressed(w, r, f, ctype, v)
 }
 
-// serveUncompressed answers with the file as it is: a range of it (206), 416
-// for ranges it cannot satisfy, or all of it.
+// serveUncompressed answers with the file as it is, a range of it (206) or 416,
+// through net/http's ServeContent. The preconditions are settled already, so
+// it only sees Range and If-Range. It answers a Range of more than 200 parts,
+// or parts that add up to more than the file, with the whole file: what one
+// request costs stays bounded, whatever its Range header holds. A whole file
+// goes out with sendfile (recorder.ReadFrom).
 func serveUncompressed(w http.ResponseWriter, r *http.Request, f *os.File, ctype string, v validators) {
 	h := w.Header()
-
-	ranges, outcome := parseRanges(r, v)
-	switch outcome {
-	case rangeUnsatisfiable:
-		h.Set("Content-Range", "bytes */"+strconv.FormatInt(v.size, 10))
-		writeError(w, r, http.StatusRequestedRangeNotSatisfiable)
-
-		return
-	case rangeOK:
-		h.Set("Last-Modified", v.lastModified())
-		h.Set("ETag", v.etag)
-		writeRanges(w, r, f, ctype, v.size, ranges)
-
-		return
-	case rangeNone:
-	}
-
 	h.Set("Content-Type", ctype)
-	h.Set("Content-Length", strconv.FormatInt(v.size, 10))
-	h.Set("Last-Modified", v.lastModified())
 	h.Set("ETag", v.etag)
-	h.Set("Accept-Ranges", "bytes")
-	w.WriteHeader(http.StatusOK)
 
-	if r.Method != http.MethodHead {
-		_, _ = io.Copy(w, f)
+	http.ServeContent(w, withoutPreconditions(r), "", time.Unix(v.modified, 0), f)
+}
+
+// preconditionHeaders are evaluated by preconditions, the same way for the
+// compressed and the uncompressed answer (net/http's 304 would drop
+// Last-Modified, which nginx sent and browsers keep).
+var preconditionHeaders = []string{"If-Match", "If-Unmodified-Since", "If-None-Match", "If-Modified-Since"}
+
+func withoutPreconditions(r *http.Request) *http.Request {
+	clone := r
+
+	for _, name := range preconditionHeaders {
+		if _, ok := r.Header[name]; !ok {
+			continue
+		}
+
+		if clone == r {
+			clone = new(http.Request)
+			*clone = *r
+			clone.Header = r.Header.Clone()
+		}
+
+		clone.Header.Del(name)
 	}
+
+	return clone
 }
 
 // writeNotModified answers 304 with the validators and the Cache-Control of

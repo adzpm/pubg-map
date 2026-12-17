@@ -39,6 +39,7 @@ helm install pubg-map ./helm/pubg-map \
 | `ingress.enabled` | `false` | Expose via Ingress |
 | `ingress.hosts` | `pubg-map.local` | Ingress host rules |
 | `resources` | `10m/32Mi` req, `128Mi` limit | No cpu limit on purpose (avoids throttling) |
+| `goMemLimit` | `100MiB` | `GOMEMLIMIT` of the server; keep it below the memory limit |
 | `autoscaling.enabled` | `false` | HPA (1–3 replicas at 80% cpu) |
 | `podDisruptionBudget.enabled` | `false` | PDB with `minAvailable: 1` |
 

@@ -46,10 +46,13 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
-          {{- with .Values.extraEnv }}
           env:
+            # below the memory limit: the Go collector works harder before the kernel kills the pod
+            - name: GOMEMLIMIT
+              value: {{ .Values.goMemLimit | quote }}
+            {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
-          {{- end }}
+            {{- end }}
           livenessProbe:
             {{- toYaml .Values.probes.liveness | nindent 12 }}
           readinessProbe:
