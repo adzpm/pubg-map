@@ -12,7 +12,7 @@
   <a href="https://pubg.adz.pm"><img src="https://img.shields.io/badge/site-pubg.adz.pm-EEEEFB?labelColor=1A1AC8&amp;style=flat-square" alt="site: pubg.adz.pm"></a>
 </p>
 
-Maps of the PUBG: Battlegrounds battlegrounds for your browser. pubg-map tiles the map imagery so you can zoom from
+Maps of PUBG: Battlegrounds for your browser. pubg-map tiles the map imagery so you can zoom from
 the whole island down to a single roof, keeps a coordinate grid over it, and marks the secret rooms and the vehicle
 spawns. Open it at [pubg.adz.pm](https://pubg.adz.pm), or lay it over the game with the in-game overlay.
 
