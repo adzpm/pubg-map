@@ -183,6 +183,13 @@ jobs:
       - name: Helm template (defaults)
         run: helm template smoke helm/pubg-map > /dev/null
 
+      # A number from a values file or --set-json is a float64; quoted as is,
+      # 1000000 would render as "1e+06", which the server cannot parse.
+      - name: Helm template (a large maxConns renders as an integer)
+        run: |
+          helm template smoke helm/pubg-map --set-json maxConns=1000000 \
+            | grep -qx '              value: "1000000"'
+
       - name: Helm template (ingress, hpa, pdb enabled)
         run: |
           helm template smoke helm/pubg-map \

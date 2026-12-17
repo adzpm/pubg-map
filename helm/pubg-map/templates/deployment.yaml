@@ -57,8 +57,11 @@ spec:
               value: {{ .Values.goMemLimit | quote }}
             - name: HEALTH_LISTEN
               value: ":8081"
+            {{- /* int64: a large number from a values file is a float, which quote writes as 1e+06 */}}
+            {{- if not (kindIs "invalid" .Values.maxConns) }}
             - name: MAX_CONNS
-              value: {{ .Values.maxConns | quote }}
+              value: {{ .Values.maxConns | int64 | quote }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
