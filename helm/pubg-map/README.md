@@ -2,11 +2,11 @@
 
 Helm chart for [pubg-map](https://github.com/adzpm/pubg-map) — interactive PUBG maps,
 a static Vue 3 + Leaflet SPA (with its full webp tile pyramid baked into the image)
-served by `nginx-unprivileged` on port 8080.
+served on port 8080 by a small Go static file server in a distroless image.
 
-The deployment is hardened by default: non-root (uid 101), read-only root filesystem
-(with an emptyDir at `/tmp` for nginx pid/temp files), no capabilities, seccomp
-`RuntimeDefault`, and liveness/readiness probes against `/healthz`.
+The deployment is hardened by default: non-root (uid 65532, the image's `nonroot`
+user), read-only root filesystem (the server writes nothing to disk), no capabilities,
+seccomp `RuntimeDefault`, and liveness/readiness probes against `/healthz`.
 
 ## Quickstart
 

@@ -17,28 +17,35 @@ COPY web/public/og ./public/og
 
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.31.7-alpine
+# The static file server: the standard library only, built on the build
+# machine's platform and cross-compiled for the target one, so the arm64 image
+# needs no emulation for this stage.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25 AS server
+ARG TARGETOS TARGETARCH
+WORKDIR /src
+COPY go.mod ./
+COPY cmd ./cmd
+COPY internal ./internal
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags="-s -w" -o /out/pubg-map ./cmd/pubg-map
 
-# the upstream tag lags behind Alpine security fixes (Trivy gate in CI): pull the
-# patched OS packages in, then drop back to the image's unprivileged user.
-# OS_UPGRADE_DATE (the workflows pass today's UTC date) is part of this layer's
-# cache key, so a layer cache can serve the upgrade for one day at most; without
-# it a weeks-old `apk upgrade` layer keeps getting reused and fixes never land.
-USER root
-ARG OS_UPGRADE_DATE
-RUN echo "apk upgrade, ${OS_UPGRADE_DATE:-no date given}" && apk upgrade --no-cache
-USER 101
+# The runtime image is distroless: the static binary and the site, no shell, no
+# package manager, nothing that needs OS upgrades.
+FROM gcr.io/distroless/static-debian13:nonroot
 
 LABEL org.opencontainers.image.title="pubg-map" \
-      org.opencontainers.image.description="Interactive PUBG maps — static Vue 3 + Leaflet SPA served by nginx" \
+      org.opencontainers.image.description="Interactive PUBG maps — static Vue 3 + Leaflet SPA served by a small Go static file server" \
       org.opencontainers.image.source="https://github.com/adzpm/pubg-map"
 
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=server /out/pubg-map /usr/local/bin/pubg-map
+COPY --from=build /app/dist /app/web
+COPY web/public/assets/tiles /app/web/assets/tiles
 
-COPY --from=build /app/dist /usr/share/nginx/html
-COPY web/public/assets/tiles /usr/share/nginx/html/assets/tiles
-
+ENV LISTEN=:8080 \
+    WEB_DIR=/app/web
+# the image's nonroot user; nothing in the image is written to
+USER 65532:65532
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD ["pubg-map", "healthcheck"]
+ENTRYPOINT ["pubg-map"]

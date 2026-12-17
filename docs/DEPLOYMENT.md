@@ -1,8 +1,17 @@
 # Deployment
 
-The production image is a two-stage build: `node:26.15.0-alpine` builds the bundle,
-`nginxinc/nginx-unprivileged:1.31.7-alpine` serves it as uid 101 on port 8080, with the full tile tree baked in and a
-`GET /healthz` endpoint answering `ok`.
+The production image is a three-stage build: `node:26.15.0-alpine` builds the bundle, `golang:1.27.5-alpine3.25`
+builds the static file server (`cmd/pubg-map`, standard library only), and `gcr.io/distroless/static-debian13:nonroot`
+runs it: the server binary, the site and the full tile tree, nothing else (no shell, no package manager). It serves on
+port 8080 as uid 65532 with a `GET /healthz` endpoint answering `ok`; the image's `HEALTHCHECK` runs
+`pubg-map healthcheck`, which asks that endpoint.
+
+The server holds every rule of the site: the pages (`/` and `/<map>` from their prerendered `index.html`, `/<map>/`,
+`/index.html` and `/<map>/index.html` redirected to one address), the 404 page, the cache policy per path, the security
+headers, gzip for text, conditional and range requests. Each rule is commented in
+[`internal/server`](../internal/server) with the reason it exists. It logs one line per request to stdout in nginx's
+`main` format (probes and tiles excepted) and shuts down gracefully on `SIGTERM`. `LISTEN` (default `:8080`) and
+`WEB_DIR` (default `/app/web` in the image) configure it.
 
 ## Docker
 
@@ -48,14 +57,14 @@ helm install pubg-map oci://registry.adz.pm/adzpm/charts/pubg-map --version 0.3.
   --set 'imagePullSecrets[0].name=registry-pull'
 ```
 
-The deployment is hardened by default: non-root, read-only root filesystem, dropped capabilities, seccomp
-`RuntimeDefault`, probes on `/healthz`. Values worth knowing:
+The deployment is hardened by default: non-root, read-only root filesystem (the server writes nothing to disk),
+dropped capabilities, seccomp `RuntimeDefault`, probes on `/healthz`. Values worth knowing:
 
 | Value | Default | Purpose |
 | --- | --- | --- |
 | `image.repository` / `image.tag` | `registry.adz.pm/adzpm/pubg-map` / chart `appVersion` | Image to run |
 | `ingress.enabled` / `ingress.hosts` | `false` / `pubg-map.local` | Expose the site through an Ingress |
-| `resources` | `10m` cpu / `32Mi`–`128Mi` memory | Sized for nginx serving static files; no cpu limit on purpose |
+| `resources` | `10m` cpu / `32Mi`–`128Mi` memory | Sized for a small static file server; no cpu limit on purpose |
 | `autoscaling.enabled` | `false` | HPA between 1 and 3 replicas at 80% cpu |
 
 The full reference lives in [`helm/pubg-map/README.md`](../helm/pubg-map/README.md) and

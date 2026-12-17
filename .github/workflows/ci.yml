@@ -14,6 +14,33 @@ permissions:
   contents: read
 
 jobs:
+  # The static file server (cmd/, internal/) and the parity tool (scripts/parity).
+  go:
+    name: Vet, test and lint Go
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # explicit packages: web/node_modules may hold Go code of its own
+      - name: Vet
+        run: go vet ./cmd/... ./internal/... ./scripts/...
+
+      - name: Test
+        run: go test -race ./cmd/... ./internal/... ./scripts/...
+
+      # formatting (gofmt, goimports) is checked by the same run
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+          args: ./cmd/... ./internal/... ./scripts/...
+
   web:
     name: Lint, test and build web
     runs-on: ubuntu-24.04
@@ -88,7 +115,9 @@ jobs:
           version: v0.77.0
           cache: true
 
-      # dev dependencies included: the overlay ships Electron, which is one
+      # go.mod (the Go version, so the standard library the server is built
+      # with) and the npm lockfiles; dev dependencies included: the overlay
+      # ships Electron, which is one
       - name: Scan dependencies (fixable HIGH/CRITICAL)
         run: >-
           trivy fs --scanners vuln --include-dev-deps
@@ -108,13 +137,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # The `apk upgrade` layer is keyed on this date (docker/Dockerfile), so
-      # the gha cache serves it for one day at most; every other layer stays
-      # cached as before.
-      - name: OS upgrade date
-        id: upgrade
-        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-
       - name: Build image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -123,7 +145,6 @@ jobs:
           push: false
           load: true
           tags: pubg-map:ci
-          build-args: OS_UPGRADE_DATE=${{ steps.upgrade.outputs.date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

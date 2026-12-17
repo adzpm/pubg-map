@@ -1,0 +1,105 @@
+# golangci-lint v2: `task go:lint` locally, the Go job in CI.
+version: "2"
+
+linters:
+  default: all
+  disable:
+    # Requires an explicit allowlist of every import; the module has no
+    # dependencies at all, the standard library is all it may use.
+    - depguard
+    # Requires every struct literal to set every field; http.Server and
+    # the request tables are built on meaningful zero values.
+    - exhaustruct
+    - exhaustruct_v5
+    # The cache policy, the content types, the compressible types and
+    # the page-name patterns are package-level tables by design: they
+    # are what the old nginx config held, in one place each.
+    - gochecknoglobals
+    # Deprecated in favor of gomodguard_v2, which `default: all` already
+    # enables; keeping the old one only prints a warning on every run.
+    - gomodguard
+    # Bans the idiomatic `if err := f(); err != nil` form, contradicting
+    # standard Go style (and its autofix produces uncompilable code).
+    - noinlineerr
+    # White-box tests are a deliberate choice here: the ports of nginx's
+    # parsers (ranges, ETag lists, Accept-Encoding) are tested directly.
+    - testpackage
+    # Bans idiomatic short names (r, w, p, rw) for requests, writers and paths.
+    - varnamelen
+    # Wrapping every error from every standard-library call adds noise;
+    # the command prints the error it gets, and that is all it needs.
+    - wrapcheck
+    # Deprecated in favor of wsl_v5, which `default: all` already enables.
+    - wsl
+  settings:
+    errcheck:
+      exclude-functions:
+        # Terminal output: nowhere to report a stdout write error anyway.
+        - fmt.Fprint
+        - fmt.Fprintln
+        - fmt.Fprintf
+    forbidigo:
+      forbid:
+        # The default of the linter: no stray debug printing. The parity
+        # tool prints its report on purpose (see the exclusion below).
+        - pattern: ^(fmt\.Print(|f|ln)|print|println)$
+    cyclop:
+      # serve and route are one flat list of nginx's rules in nginx's
+      # order; splitting them to reach the default of 10 scatters what
+      # reads best in one place.
+      max-complexity: 15
+    gosec:
+      excludes:
+        # G304 (file inclusion via variable): serving files at computed
+        # paths is what a static server does; every path goes through an
+        # os.Root, which no path or symlink can leave.
+        - G304
+    mnd:
+      ignored-numbers:
+        # HTTP status codes and sizes read better as numbers in tables
+        - "8"
+        - "10"
+        - "20"
+        - "100"
+    revive:
+      rules:
+        - name: package-comments
+          disabled: false
+  exclusions:
+    presets:
+      - std-error-handling   # unchecked Close/Flush/print errors
+      - common-false-positives
+    rules:
+      # Tests: tables are long lists of cases, not long logic; fixtures
+      # and literals repeat on purpose; gosec's permission findings do
+      # not apply to throwaway temp files.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - funlen
+          - goconst
+          - gosec
+          - maintidx
+          - mnd
+          - lll
+          - dupword
+          - bodyclose   # recorded responses have nothing to close
+      # The parity tool is a report printer run by hand, not part of the
+      # image: it prints, and its request tables are long by nature.
+      - path: scripts/parity/
+        linters:
+          - forbidigo
+          - funlen
+          - mnd
+          - gocognit
+          - cyclop
+          - goconst
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/adzpm/pubg-map

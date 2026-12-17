@@ -17,25 +17,16 @@ permissions:
   contents: read
 
 jobs:
-  # Trivy gate before anything is pushed or published: the dependency
-  # lockfiles, then the image of each release platform. It runs without the
-  # registry credentials; the image job below rebuilds from the same gha
-  # layer cache and pushes. The `apk upgrade` layer is keyed on the date
-  # computed here (docker/Dockerfile): a cached upgrade is at most a day old,
-  # and the image job reuses this date, so it pushes the layer that was
-  # scanned even if it starts after midnight UTC.
+  # Trivy gate before anything is pushed or published: go.mod and the
+  # dependency lockfiles, then the image of each release platform. It runs
+  # without the registry credentials; the image job below rebuilds from the
+  # same gha layer cache and pushes.
   scan:
     name: Trivy scan
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    outputs:
-      upgrade-date: ${{ steps.upgrade.outputs.date }}
     steps:
-      - name: OS upgrade date
-        id: upgrade
-        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,7 +40,9 @@ jobs:
           version: v0.77.0
           cache: true
 
-      # dev dependencies included: the overlay ships Electron, which is one
+      # go.mod (the Go version, so the standard library the server is built
+      # with) and the npm lockfiles; dev dependencies included: the overlay
+      # ships Electron, which is one
       - name: Scan dependencies (fixable HIGH/CRITICAL)
         run: >-
           trivy fs --scanners vuln --include-dev-deps
@@ -69,7 +62,6 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: pubg-map:scan-amd64
-          build-args: OS_UPGRADE_DATE=${{ steps.upgrade.outputs.date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -86,7 +78,6 @@ jobs:
           platforms: linux/arm64
           load: true
           tags: pubg-map:scan-arm64
-          build-args: OS_UPGRADE_DATE=${{ steps.upgrade.outputs.date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -135,7 +126,6 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: OS_UPGRADE_DATE=${{ needs.scan.outputs.upgrade-date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
