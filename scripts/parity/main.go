@@ -643,7 +643,7 @@ func rangeRequests(paths []string) []request {
 			"bytes=0-9", "bytes=-10", "bytes=10-", "bytes=0-0", "bytes=0-1,5-6", "bytes=0-10,5-20,30-",
 			"bytes=99999999-", "bytes=abc", "bytes=5-2", "bytes=-0", "bytes=0-99999999", "items=0-1",
 			"BYTES=0-1", "bytes= 0 - 1 , 3 - 4", "bytes=0-1,", "bytes=,0-1", "bytes=0-1 x",
-			"bytes=99999999999999999999-", "bytes=0-1,99999999-",
+			"bytes=99999999999999999999-", "bytes=0-1,99999999-", "bytes=-00", "bytes=0-1,-0",
 		} {
 			for _, extra := range [][]string{nil, {gz}} {
 				h := append([]string{"Range: " + rg}, extra...)
@@ -724,6 +724,8 @@ func accepted(rq request, a, b *response, diffs []string) (string, bool) {
 		return true
 	}
 
+	rangeReason := rangeAccepted(rq, a, b, only)
+
 	switch {
 	case rq.method != http.MethodGet && rq.method != http.MethodHead && b.status == http.StatusMethodNotAllowed:
 		return "other methods: 405 on every address (nginx: 200 on /healthz, 301 on redirects, " +
@@ -737,9 +739,8 @@ func accepted(rq request, a, b *response, diffs []string) (string, bool) {
 		strings.HasPrefix(b.header.Get("Content-Type"), "text/plain"):
 		return "malformed percent-escape: net/http answers 400 itself, without the security headers", true
 
-	case odd(rq, "Range", plainRange) || a.status == http.StatusRequestedRangeNotSatisfiable:
-		return "multipart, malformed or unsatisfiable Range (net/http's ServeContent: its own multipart " +
-			"layout and 416, more than 200 parts answered with the whole file)", true
+	case rangeReason != "":
+		return rangeReason, true
 
 	case odd(rq, "Accept-Encoding", plainAcceptEncoding):
 		return "Accept-Encoding no browser sends (q-values above 1, unknown parameters): " +
@@ -752,23 +753,133 @@ func accepted(rq request, a, b *response, diffs []string) (string, bool) {
 	return "", false
 }
 
-// What browsers send: one range of the plain forms, and Accept-Encoding lists
-// with q-values from 0 to 1 and no other parameters.
+// rangeAccepted explains the differences of a Range request, or is empty.
+// They are the answers of net/http's ServeContent, accepted for exactly the
+// cases below: a regression in the answer to one plain range is not.
+func rangeAccepted(rq request, a, b *response, only func(fields ...string) bool) string {
+	switch {
+	case emptySuffix(rq, a, b, only):
+		return "Range bytes=-0, a suffix of 0 bytes no client sends: nginx skipped it (416 when nothing else " +
+			"was asked for), net/http answers 206 without a body or adds an empty part to the list"
+
+	case a.status == http.StatusRequestedRangeNotSatisfiable && b.status == http.StatusRequestedRangeNotSatisfiable &&
+		strings.HasPrefix(b.header.Get("Content-Type"), "text/plain") &&
+		only("Content-Type", "Cache-Control", "Content-Length", "body", "Content-Range") &&
+		(b.header.Get("Content-Range") == "" || b.header.Get("Content-Range") == a.header.Get("Content-Range")):
+		return "unsatisfiable or malformed Range: net/http's 416 (a short text/plain body, no Cache-Control, " +
+			"no Content-Range when the header does not parse)"
+
+	case a.status == http.StatusPartialContent && b.status == http.StatusPartialContent &&
+		multipart(a) && multipart(b) && only("Content-Length", "body"):
+		return "several ranges: net/http's multipart layout"
+
+	case rangeStatusDiffers(rq, a, b):
+		return "Range no browser sends, parsed by net/http otherwise than by nginx (BYTES=, items=, an empty " +
+			"range in the list, more than 200 parts answered with the whole file)"
+	}
+
+	return ""
+}
+
+// emptySuffix reports whether rq asks for a suffix of 0 bytes and both answers
+// are exactly the ones nginx and net/http give it: alone, nginx's 416 against
+// net/http's 206 with no body and "Content-Range: bytes <size>-<size-1>/<size>";
+// after a range, nginx's 206 for that range against net/http's multipart 206.
+func emptySuffix(rq request, a, b *response, only func(fields ...string) bool) bool {
+	rg, _ := header(rq, "Range")
+	n := size(a, b)
+
+	switch rg {
+	case "bytes=-0", "bytes=-00":
+		last, err := strconv.ParseInt(n, 10, 64)
+
+		return err == nil && a.status == http.StatusRequestedRangeNotSatisfiable &&
+			a.header.Get("Content-Range") == "bytes */"+n &&
+			b.status == http.StatusPartialContent && b.header.Get("Content-Length") == "0" &&
+			b.header.Get("Content-Range") == fmt.Sprintf("bytes %s-%d/%s", n, last-1, n) &&
+			only("status", "Content-Type", "Content-Range", "Content-Length", "ETag", "Last-Modified", "body")
+
+	case "bytes=0-1,-0":
+		return a.status == http.StatusPartialContent && a.header.Get("Content-Range") == "bytes 0-1/"+n &&
+			b.status == http.StatusPartialContent && multipart(b) &&
+			only("Content-Type", "Content-Range", "Content-Length", "body")
+	}
+
+	return false
+}
+
+// rangeStatus lists the Range headers that net/http answers with another
+// status than nginx did, and both statuses (nginx, then net/http).
+var rangeStatus = map[string][2]int{
+	// net/http matches the unit case-sensitively
+	"BYTES=0-1": {http.StatusPartialContent, http.StatusRequestedRangeNotSatisfiable},
+	// an unknown unit: nginx ignored the header, net/http refuses it
+	"items=0-1": {http.StatusOK, http.StatusRequestedRangeNotSatisfiable},
+	// an empty range in the list: nginx refused the header, net/http skips it
+	"bytes=0-1,": {http.StatusRequestedRangeNotSatisfiable, http.StatusPartialContent},
+	"bytes=,0-1": {http.StatusRequestedRangeNotSatisfiable, http.StatusPartialContent},
+}
+
+// rangeStatusDiffers reports whether rq is one of the requests in rangeStatus
+// and both answers have the statuses listed there, or rq asks for more than 200
+// ranges, nginx refused its header line (400) and net/http answered with the
+// whole file.
+func rangeStatusDiffers(rq request, a, b *response) bool {
+	rg, ok := header(rq, "Range")
+	if !ok {
+		return false
+	}
+
+	if st, ok := rangeStatus[rg]; ok {
+		if b.status == http.StatusPartialContent && b.header.Get("Content-Range") != "bytes 0-1/"+size(a, b) {
+			return false
+		}
+
+		return a.status == st[0] && b.status == st[1]
+	}
+
+	return strings.Count(rg, ",") >= 200 && a.status == http.StatusBadRequest && b.status == http.StatusOK
+}
+
+// size is the length of the file both answers are about, from net/http's
+// Content-Range ("bytes 0-1/<size>") or nginx's ("bytes */<size>").
+func size(a, b *response) string {
+	for _, r := range []*response{b, a} {
+		if _, n, ok := strings.Cut(r.header.Get("Content-Range"), "/"); ok {
+			return n
+		}
+	}
+
+	return ""
+}
+
+func multipart(r *response) bool {
+	return strings.HasPrefix(r.header.Get("Content-Type"), "multipart/byteranges;")
+}
+
+// header is the value of the header name in rq.
+func header(rq request, name string) (string, bool) {
+	for _, h := range rq.headers {
+		if v, ok := strings.CutPrefix(h, name+": "); ok {
+			return v, true
+		}
+	}
+
+	return "", false
+}
+
+// What browsers send: Accept-Encoding lists with q-values from 0 to 1 and no
+// other parameters.
 var (
-	plainRange          = regexp.MustCompile(`^bytes=(\d+-\d*|-\d+)$`)
 	coding              = `[A-Za-z*-]+(\s*;\s*q=(0(\.\d{0,3})?|1(\.0{0,3})?))?`
 	plainAcceptEncoding = regexp.MustCompile(`^\s*` + coding + `(\s*,\s*` + coding + `)*\s*$`)
 )
 
 // odd reports whether rq carries the header name in a form re does not match.
 func odd(rq request, name string, re *regexp.Regexp) bool {
-	for _, h := range rq.headers {
-		if v, ok := strings.CutPrefix(h, name+": "); ok && !re.MatchString(v) {
-			return true
-		}
-	}
+	v, ok := header(rq, name)
 
-	return false
+	return ok && !re.MatchString(v)
 }
 
 // isAssetPath reports whether the request target lies under /assets/ once
