@@ -31,3 +31,6 @@ coverage/
 helm/*.tgz
 helm/**/*.tgz
 
+
+# Go build output of scripts/parity (go build ./scripts/parity in the root)
+/parity

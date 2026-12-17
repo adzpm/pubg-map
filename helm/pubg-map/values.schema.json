@@ -191,6 +191,10 @@
       "type": "string",
       "pattern": "^[0-9]+(B|KiB|MiB|GiB|TiB)?$"
     },
+    "maxConns": {
+      "type": "integer",
+      "minimum": 0
+    },
     "extraEnv": {
       "type": "array",
       "items": {

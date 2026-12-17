@@ -11,7 +11,23 @@ The server holds every rule of the site: the pages (`/` and `/<map>` from their 
 headers, gzip for text, conditional and range requests. Each rule is commented in
 [`internal/server`](../internal/server) with the reason it exists. It logs one line per request to stdout in nginx's
 `main` format (probes and tiles excepted) and shuts down gracefully on `SIGTERM`. `LISTEN` (default `:8080`) and
-`WEB_DIR` (default `/app/web` in the image) configure it.
+`WEB_DIR` (default `/app/web` in the image) configure it, and `MAX_CONNS` (default 256, `0` for no cap) caps the
+connections it serves at once: a client that stops reading costs it up to about 125 KiB of kernel and Go memory, so
+without a cap a flood of such clients gets a 128 MiB container OOM-killed. Further connections wait until one closes,
+and no connection keeps a slot for more than 30 s unless its client makes progress.
+
+The cap bounds the memory of stalled downloads, not of everything a client can send: requests pipelined faster than
+the server reads them sit in kernel buffers outside it. The server is meant to sit behind a reverse proxy that sends
+one request per connection and opens it only once it has the whole request, as traefik does in production. Exposed
+directly, the cap can be filled by cheap idle clients (connect and send nothing, or trickle the headers), which
+starves everyone else; there, put a proxy in front or set `MAX_CONNS=0`.
+
+`HEALTH_LISTEN` (default `:8081`) is a second listener for the liveness probe. It answers `/healthz` to `GET` and
+`HEAD` and every other request with 404, except `OPTIONS *`, which net/http itself answers with an empty 200. It logs
+nothing and is outside the connection cap. A flood that fills the cap therefore fails readiness on the main port, which
+takes the pod out of the Service until the queue has drained, but does not get it restarted. If either listener cannot bind, the server exits with an error. `/healthz` on the main port answers as
+before, and the image's `HEALTHCHECK` (`pubg-map healthcheck`) asks that one, on `LISTEN`: Docker only reports the
+health status and restarts nothing on it, so it should say whether the site answers.
 
 ## Docker
 

@@ -45,10 +45,14 @@ COPY --from=build /app/dist /app/web
 COPY web/public/assets/tiles /app/web/assets/tiles
 
 ENV LISTEN=:8080 \
+    HEALTH_LISTEN=:8081 \
     WEB_DIR=/app/web
 # the image's nonroot user; nothing in the image is written to
 USER 65532:65532
-EXPOSE 8080
+EXPOSE 8080 8081
 
+# Asks /healthz on the main port (LISTEN), behind the connection cap: Docker
+# only reports the status and restarts nothing on it, so it says whether the
+# site answers. The chart's liveness probe uses HEALTH_LISTEN instead.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD ["pubg-map", "healthcheck"]
 ENTRYPOINT ["pubg-map"]

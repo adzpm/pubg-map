@@ -86,16 +86,21 @@ resources:
     memory: 128Mi
 
 probes:
-  # -- Liveness probe; restarts the container when the server stops answering
+  # -- Liveness probe; restarts the container when the process stops answering.
+  # It asks the health listener (port 8081, "health"), which is outside the
+  # connection cap: a flood that fills maxConns does not get the pod restarted.
   liveness:
     httpGet:
       path: /healthz
-      port: http
+      port: health
     initialDelaySeconds: 5
     periodSeconds: 10
     timeoutSeconds: 2
     failureThreshold: 3
-  # -- Readiness probe; gates Service traffic
+  # -- Readiness probe; gates Service traffic. It asks the main port, behind the
+  # connection cap: while a flood holds every slot it fails, the pod leaves the
+  # Service, the ingress answers 503 at once instead of queueing more
+  # connections, and the pod comes back by itself once the queue has drained.
   readiness:
     httpGet:
       path: /healthz
@@ -140,8 +145,21 @@ topologySpreadConstraints: []
 # collector works harder before the kernel kills the pod.
 goMemLimit: 100MiB
 
+# -- Connections the server serves at once (MAX_CONNS; 0 for no cap). Further
+# connections wait until one closes. Each costs up to about 125 KiB of the
+# memory limit when its client stops reading; at 256 a flood of 2,500 to
+# 5,000 such clients peaked at 65 to 86 MiB across runs, up to about 90 MiB of
+# the 128Mi limit. Raise it together with resources.limits.memory. Keep it
+# above what the ingress keeps open idle: traefik replicas times its
+# maxIdleConnsPerHost (200 by default), plus room for new connections and the
+# readiness probe.
+maxConns: 256
+
 # -- Extra environment variables for the container (the server reads LISTEN
-# and WEB_DIR; the image sets both)
+# and WEB_DIR, the image sets both; MAX_CONNS comes from maxConns). Do not set
+# HEALTH_LISTEN here: the chart sets it to :8081, which the liveness probe asks;
+# set twice, Kubernetes keeps the last one, and on another port the probe fails
+# and the pod is restarted in a loop.
 extraEnv: []
 
 # -- PriorityClass name for the pods
