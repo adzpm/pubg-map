@@ -6,4 +6,6 @@ services:
     container_name: pubg-map
     ports:
       - "127.0.0.1:8083:8080"
+    # the server writes nothing to disk
+    read_only: true
     restart: unless-stopped

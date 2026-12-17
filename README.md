@@ -48,7 +48,8 @@ The dev server starts on [http://localhost:5180](http://localhost:5180) with HMR
 ## Installation
 
 Prerequisites: [Node.js](https://nodejs.org) >= 24 and [Task](https://taskfile.dev). `curl` is needed to refresh the
-tiles, `libvips` only to tile your own PNGs.
+tiles, `libvips` only to tile your own PNGs, [Go](https://go.dev) 1.27 only for the image's server: to run it locally
+(`task serve`) and to test, lint and compare it (`task go:test`, `task go:lint`, `task parity`).
 
 Without Task:
 
@@ -101,9 +102,10 @@ not been updated since patch 31.2 (October 2024).
 ## Contributing
 
 Issues and pull requests are welcome. CI runs `npm run lint`, `npm run format:check`, `npm run test` and
-`npm run build` in `web/`, builds the overlay, builds the Docker image and scans it with Trivy, and lints and templates
-the Helm chart. Locally, `task lint`, `task test` and `task build` run the same web steps, `task format` fixes what
-`format:check` reports, and `task --list` shows every entry point. More in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), and how the pieces fit in
+`npm run build` in `web/`, vets, tests and lints the Go server, builds the overlay, builds the Docker image and scans it
+with Trivy, and lints and templates the Helm chart. Locally, `task lint`, `task test` and `task build` run the same web
+steps, `task go:test` and `task go:lint` the Go ones, `task format` fixes what `format:check` reports, and
+`task --list` shows every entry point. More in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), and how the pieces fit in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Feedback

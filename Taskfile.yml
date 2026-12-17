@@ -7,6 +7,8 @@ vars:
   TAG: latest
   PORT: 8080
   DEV_PORT: 5180
+  # explicit packages: web/node_modules may hold Go code of its own
+  GO_PKGS: ./cmd/... ./internal/... ./scripts/...
 
 tasks:
   default:
@@ -41,6 +43,12 @@ tasks:
     cmds:
       - npm run preview
 
+  serve:
+    desc: Build the site and serve it with the Go server on PORT (default 8080), as the image does
+    deps: [ build ]
+    cmds:
+      - go run ./cmd/pubg-map -listen :{{.PORT}} -root web/dist
+
   lint:
     desc: Run ESLint over web sources
     deps: [ install ]
@@ -61,6 +69,32 @@ tasks:
     dir: web
     cmds:
       - npm run test
+
+  go:test:
+    desc: Vet and test the Go server (go vet, go test -race)
+    cmds:
+      - go vet {{.GO_PKGS}}
+      - go test -race {{.GO_PKGS}}
+
+  go:lint:
+    desc: Lint the Go code (golangci-lint v2.16.0, config in .golangci.yml; formatting included)
+    cmds:
+      - golangci-lint run {{.GO_PKGS}}
+
+  go:fmt:
+    desc: Format the Go code (gofmt + goimports through golangci-lint)
+    cmds:
+      - golangci-lint fmt {{.GO_PKGS}}
+
+  go:vuln:
+    desc: Check the Go code for known vulnerabilities (govulncheck v1.11.0)
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 {{.GO_PKGS}}
+
+  parity:
+    desc: Compare the image of the working tree with the last nginx image, request by request (task parity -- [git-ref])
+    cmds:
+      - ./scripts/parity.sh {{.CLI_ARGS}}
 
   tiles:fetch:
     desc: Download up-to-date map tiles from pubg.gs (task tiles:fetch -- [--force] [map-id ...])
@@ -110,7 +144,7 @@ tasks:
   docker:build:
     desc: Build Docker image
     cmds:
-      - docker build -f docker/Dockerfile --build-arg OS_UPGRADE_DATE="$(date -u +%F)" -t {{.IMAGE}}:{{.TAG}} .
+      - docker build -f docker/Dockerfile -t {{.IMAGE}}:{{.TAG}} .
 
   docker:run:
     desc: Run Docker image on PORT (default 8080)

@@ -13,7 +13,7 @@ flowchart LR
     VITE --> LEAF[Leaflet on L.CRS.Simple<br>grid / secrets / dev tools]
   end
   subgraph Deploy
-    VITE --> DOCKER[docker/Dockerfile] --> NGINX[nginx-unprivileged :8080] --> HELM[helm/pubg-map] --> K8S[Kubernetes]
+    VITE --> DOCKER[docker/Dockerfile] --> SERVER[Go static server :8080<br>distroless] --> HELM[helm/pubg-map] --> K8S[Kubernetes]
   end
 ```
 
@@ -23,6 +23,7 @@ flowchart LR
 ├── scripts/build-vehicles.mjs vehicle spawn spots and chances from pubg.gs level dumps
 ├── scripts/build-tiles.sh PNG -> WebP pyramid via libvips, idempotent
 ├── scripts/build-og.sh    link preview images (web/public/og) from the tiles
+├── scripts/parity/        differential check of the image's server against the last nginx image
 ├── web/                   Vue 3 + Leaflet SPA (Vite, PWA)
 │   ├── public/assets/tiles/  generated tile pyramids, committed
 │   ├── seo/               static page per map, sitemap, robots.txt, 404 (Vite plugin)
@@ -31,8 +32,10 @@ flowchart LR
 │   ├── src/lib/           grid, secrets, tiles, smooth zoom, dev tools
 │   ├── src/data/          map registry (maps.js) and secret rooms (secrets.js)
 │   └── tests/             Vitest suites mirroring src/
+├── cmd/pubg-map/          the static file server the image runs (serve, healthcheck)
+├── internal/server/       its rules: pages, redirects, 404, cache policy, headers, gzip, ranges
 ├── overlay/               Electron in-game overlay (Windows)
-├── docker/                Dockerfile, nginx.conf, docker-compose.yml
+├── docker/                Dockerfile, docker-compose.yml
 ├── helm/pubg-map/         Helm chart
 └── Taskfile.yml           all entry points: task --list
 ```

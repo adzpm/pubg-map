@@ -187,6 +187,10 @@
     "topologySpreadConstraints": {
       "type": "array"
     },
+    "goMemLimit": {
+      "type": "string",
+      "pattern": "^[0-9]+(B|KiB|MiB|GiB|TiB)?$"
+    },
     "extraEnv": {
       "type": "array",
       "items": {

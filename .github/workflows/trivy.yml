@@ -2,13 +2,14 @@ name: Trivy
 
 # Daily scan of the repo and of the released container image:
 # - the npm lockfiles of web/ and overlay/, dev dependencies included (the
-#   overlay ships Electron, which is one);
+#   overlay ships Electron, which is one); Trivy does not read the Go standard
+#   library from go.mod, the image scan below sees it;
 # - the image of the latest GitHub release, as pushed to registry.adz.pm (what
-#   the cluster runs), both release platforms. A fresh build would always pass
-#   the OS-package check (the Dockerfile runs `apk upgrade`), so only the
-#   released image tells when Alpine has shipped a fix that needs a patch
-#   release. The registry is read with the credentials the Release workflow
-#   already uses.
+#   the cluster runs), both release platforms: the distroless base and the Go
+#   standard library compiled into the server. A fixed version of either only
+#   reaches the cluster with a new release, and only the released image tells
+#   when one is needed. The registry is read with the credentials the Release
+#   workflow already uses.
 # The full reports (all severities) are kept as the `trivy-report` artifact;
 # the run fails on fixable HIGH/CRITICAL findings. CI and Release run the same
 # gate.
