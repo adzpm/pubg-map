@@ -18,7 +18,7 @@ flowchart LR
 ```
 
 ```
-├── assets/maps/           source PNGs (not committed; see "Bringing your own maps")
+├── assets/maps/           source PNGs (not committed; see "[Bringing your own maps](MAPS.md#bringing-your-own-maps)")
 ├── scripts/fetch-tiles.sh sync tile pyramids from pubg.gs, skips up-to-date maps
 ├── scripts/build-vehicles.mjs vehicle spawn spots and chances from pubg.gs level dumps
 ├── scripts/build-tiles.sh PNG -> WebP pyramid via libvips, idempotent

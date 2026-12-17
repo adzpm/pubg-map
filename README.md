@@ -7,6 +7,7 @@
   </picture>
   <br>
   <a href="https://github.com/adzpm/pubg-map/releases"><img src="https://img.shields.io/github/v/release/adzpm/pubg-map?color=EEEEFB&amp;label=release&amp;labelColor=1A1AC8&amp;style=flat-square" alt="Latest release"></a>
+  <a href="docs"><img src="https://img.shields.io/badge/docs-read-EEEEFB?labelColor=1A1AC8&amp;style=flat-square" alt="Documentation"></a>
   <a href="https://github.com/adzpm/pubg-map/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/adzpm/pubg-map/ci.yml?label=ci&amp;labelColor=1A1AC8&amp;style=flat-square&amp;branch=main" alt="Build status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/adzpm/pubg-map?color=EEEEFB&amp;label=license&amp;labelColor=1A1AC8&amp;style=flat-square" alt="License"></a>
   <a href="https://pubg.adz.pm"><img src="https://img.shields.io/badge/site-pubg.adz.pm-EEEEFB?labelColor=1A1AC8&amp;style=flat-square" alt="site: pubg.adz.pm"></a>
@@ -14,7 +15,7 @@
 
 Maps of PUBG: Battlegrounds for your browser. pubg-map tiles the map imagery so you can zoom from
 the whole island down to a single roof, keeps a coordinate grid over it, and marks the secret rooms and the vehicle
-spawns. Open it at [pubg.adz.pm](https://pubg.adz.pm), or lay it over the game with the in-game overlay.
+spawns. You can also lay it over the game with the in-game overlay.
 
 <p>
   <img src="screenshot.png" width="830" alt="pubg-map: Erangel with the grid and the secret rooms on, and the map window listing the nine maps and the layers">
@@ -49,13 +50,7 @@ The dev server starts on [http://localhost:5180](http://localhost:5180) with HMR
 Prerequisites: [Node.js](https://nodejs.org) >= 24 and [Task](https://taskfile.dev). `curl` is needed to refresh the
 tiles, `libvips` only to tile your own PNGs.
 
-```sh
-git clone https://github.com/adzpm/pubg-map.git
-cd pubg-map
-task dev
-```
-
-The dev server starts on [http://localhost:5180](http://localhost:5180) with HMR. Without Task:
+Without Task:
 
 ```sh
 cd web
@@ -92,7 +87,7 @@ not been updated since patch 31.2 (October 2024).
 
 ## Documentation
 
-| | |
+| Page | What it covers |
 |---|---|
 | [Features](docs/FEATURES.md) | every map, layer, shortcut and what the build writes |
 | [Maps](docs/MAPS.md) | updating the tiles from pubg.gs, bringing your own maps |
@@ -105,8 +100,10 @@ not been updated since patch 31.2 (October 2024).
 
 ## Contributing
 
-Issues and pull requests are welcome. `task lint`, `task format` and `task test` run what CI runs on the web app;
-`task --list` shows every entry point. More in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), and how the pieces fit in
+Issues and pull requests are welcome. CI runs `npm run lint`, `npm run format:check`, `npm run test` and
+`npm run build` in `web/`, builds the overlay, builds the Docker image and scans it with Trivy, and lints and templates
+the Helm chart. Locally, `task lint`, `task test` and `task build` run the same web steps, `task format` fixes what
+`format:check` reports, and `task --list` shows every entry point. More in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), and how the pieces fit in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Feedback
