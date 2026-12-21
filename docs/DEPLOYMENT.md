@@ -1,6 +1,6 @@
 # Deployment
 
-The production image is a three-stage build: `node:26.15.0-alpine` builds the bundle, `golang:1.27.5-alpine3.25`
+The production image is a three-stage build: `node:26.15.1-alpine` builds the bundle, `golang:1.27.5-alpine3.25`
 builds the static file server (`cmd/pubg-map`, standard library only), and `gcr.io/distroless/static-debian13:nonroot`
 runs it: the server binary, the site and the full tile tree, nothing else (no shell, no package manager). It serves on
 port 8080 as uid 65532 with a `GET /healthz` endpoint answering `ok`; the image's `HEALTHCHECK` runs
