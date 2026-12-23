@@ -6,11 +6,14 @@
     <img src=".github/assets/banner-light.svg" width="830" alt="pubg-map: Battlegrounds maps with deep zoom and a live grid">
   </picture>
   <br>
-  <a href="https://github.com/adzpm/pubg-map/releases"><img src="https://img.shields.io/github/v/release/adzpm/pubg-map?color=EEEEFB&amp;label=release&amp;labelColor=1A1AC8&amp;style=flat-square" alt="Latest release"></a>
-  <a href="docs"><img src="https://img.shields.io/badge/docs-read-EEEEFB?labelColor=1A1AC8&amp;style=flat-square" alt="Documentation"></a>
-  <a href="https://github.com/adzpm/pubg-map/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/adzpm/pubg-map/ci.yml?label=ci&amp;labelColor=1A1AC8&amp;style=flat-square&amp;branch=main" alt="Build status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/adzpm/pubg-map?color=EEEEFB&amp;label=license&amp;labelColor=1A1AC8&amp;style=flat-square" alt="License"></a>
-  <a href="https://pubg.adz.pm"><img src="https://img.shields.io/badge/site-pubg.adz.pm-EEEEFB?labelColor=1A1AC8&amp;style=flat-square" alt="site: pubg.adz.pm"></a>
+  <a href="https://github.com/topics/vue"><img src="https://img.shields.io/badge/Vue-9A7400?style=flat" alt="Vue"></a>
+  <a href="https://github.com/topics/leaflet"><img src="https://img.shields.io/badge/Leaflet-9A7400?style=flat" alt="Leaflet"></a>
+  <a href="https://github.com/topics/pwa"><img src="https://img.shields.io/badge/PWA-9A7400?style=flat" alt="PWA"></a>
+  <a href="https://github.com/adzpm/pubg-map/releases"><img src="https://img.shields.io/github/v/release/adzpm/pubg-map?color=EEEEFB&amp;label=release&amp;labelColor=1A1AC8&amp;style=flat" alt="Latest release"></a>
+  <a href="docs"><img src="https://img.shields.io/badge/docs-1A1AC8?style=flat" alt="Documentation"></a>
+  <a href="https://github.com/adzpm/pubg-map/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/adzpm/pubg-map/ci.yml?label=ci&amp;labelColor=1A1AC8&amp;style=flat&amp;branch=main" alt="Build status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/adzpm/pubg-map?color=EEEEFB&amp;label=license&amp;labelColor=1A1AC8&amp;style=flat" alt="License"></a>
+  <a href="https://pubg.adz.pm"><img src="https://img.shields.io/badge/site-pubg.adz.pm-EEEEFB?labelColor=1A1AC8&amp;style=flat" alt="site: pubg.adz.pm"></a>
 </p>
 
 Maps of PUBG: Battlegrounds for your browser. pubg-map tiles the map imagery so you can zoom from
@@ -120,4 +123,4 @@ property of KRAFTON, Inc. — the MIT license does not cover them.
 
 ---
 
-<a href="https://adz.pm"><img src=".github/assets/footer.svg" alt="adzpm · adz.pm"></a>
+[adz.pm](https://adz.pm)
