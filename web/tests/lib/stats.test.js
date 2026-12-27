@@ -24,7 +24,7 @@ const VOCABULARY = {
     about: { page: ['home', 'map'] },
     dev: { state: ['on', 'off'] },
     install: {},
-    hide: { seconds: 'seconds', mode: ['browser', 'standalone', 'overlay'] },
+    hide: { seconds: 'seconds', mode: ['browser', 'standalone'] },
 }
 
 // what each request may carry: these keys and nothing else, each of this shape
@@ -311,24 +311,18 @@ describe('stats', () => {
         expect(sum(hideData())).toBe(31 * 20)
     })
 
-    it('does not count hiding the overlay with its hotkey as leaving; its time goes out when it quits', () => {
+    it('sends nothing at all inside the in-game overlay', async () => {
         vi.stubGlobal('navigator', { userAgent: OVERLAY_UA, language: 'en-US' })
         const s = make()
         s.start(PAGE)
-        for (let i = 0; i < 20; i++) {
-            clock += 30_000
-            setVisibility('hidden')
-            clock += 300_000
-            setVisibility('visible')
-        }
-        expect(hideData()).toEqual([])
-        s.track('map', SAMPLES.map)
-        expect(bodies().at(-1).payload.name).toBe('map')
-
+        for (const [name, data] of Object.entries(SAMPLES)) s.track(name, data)
         clock += 30_000
         setVisibility('hidden')
+        setVisibility('visible')
+        clock += 30_000
         leave()
-        expect(hideData()).toEqual([{ seconds: 21 * 30, mode: 'overlay' }])
+        await flush()
+        expect(fetchFn).not.toHaveBeenCalled()
     })
 
     it('counts no foreground time for a page that opened in the background', () => {

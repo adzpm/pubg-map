@@ -27,7 +27,7 @@ export const EVENTS = {
     about: { page: ['home', 'map'] },
     dev: { state: ON_OFF },
     install: {},
-    hide: { seconds: SECONDS, mode: ['browser', 'standalone', 'overlay'] },
+    hide: { seconds: SECONDS, mode: ['browser', 'standalone'] },
 }
 
 /** Actions one page load may send. */
@@ -103,7 +103,6 @@ const screenSize = () => {
 }
 
 const displayMode = () => {
-    if (isOverlay()) return 'overlay'
     try {
         return globalThis.matchMedia?.('(display-mode: standalone)').matches ? 'standalone' : 'browser'
     } catch {
@@ -131,7 +130,8 @@ export const createStats = ({
     let reportedSeconds = 0
     let visibleSince = null
 
-    const enabled = () => host() === STATS.hostname && !optedOut()
+    // the in-game overlay shows this site too, but is not counted at all (README "Usage counting")
+    const enabled = () => host() === STATS.hostname && !isOverlay() && !optedOut()
 
     /** Sends one request; false when nothing went out (not ready, another host, or a no). */
     const send = (name, data) => {
@@ -193,15 +193,13 @@ export const createStats = ({
     const onVisibility = () => {
         if (globalThis.document?.visibilityState === 'hidden') {
             pauseForeground()
-            // the overlay is hidden and shown with a hotkey all through a game: that is not leaving, so its
-            // time is reported when the overlay's page goes away
-            if (!isOverlay()) reportForeground(false)
+            reportForeground(false)
         } else if (visibleSince === null) {
             visibleSince = now()
         }
     }
 
-    // the page goes away (closed, reloaded, left, or the overlay quits); it may come back from the back/forward
+    // the page goes away (closed, reloaded or left); it may come back from the back/forward
     // cache, and then the visibility change starts the clock again
     const onPageHide = () => {
         pauseForeground()
