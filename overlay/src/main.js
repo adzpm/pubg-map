@@ -27,32 +27,6 @@ let shortcutRegistered = false
 let loadFailed = false
 let retryTimer = null
 let retryDelay = RETRY_DELAY_MIN_MS
-// the site's anonymous usage counting (README "Usage counting"); null until the site has loaded and said
-let countingOn = null
-
-// The site counts nothing while localStorage['umami.disabled'] is set, the same no as in a browser. The overlay
-// keeps its own storage, so the tray menu sets and reads it in the overlay's page.
-const COUNTING_OFF_KEY = 'umami.disabled'
-
-const readCounting = () => {
-    if (!overlayWindow || !overlayWindow.webContents.getURL().startsWith(OVERLAY_URL)) return
-    overlayWindow.webContents
-        .executeJavaScript(`localStorage.getItem(${JSON.stringify(COUNTING_OFF_KEY)}) === null`)
-        .then((on) => {
-            countingOn = on === true
-            updateTray()
-        })
-        .catch(() => {})
-}
-
-const setCounting = (on) => {
-    if (!overlayWindow || !overlayWindow.webContents.getURL().startsWith(OVERLAY_URL)) return
-    const key = JSON.stringify(COUNTING_OFF_KEY)
-    overlayWindow.webContents
-        .executeJavaScript(on ? `localStorage.removeItem(${key})` : `localStorage.setItem(${key}, '1')`)
-        .then(readCounting)
-        .catch(() => {})
-}
 
 const clearRetryTimer = () => {
     if (retryTimer) {
@@ -146,7 +120,6 @@ const createOverlayWindow = () => {
             loadFailed = false
             retryDelay = RETRY_DELAY_MIN_MS
             clearRetryTimer()
-            readCounting()
         }
     })
 
@@ -219,10 +192,13 @@ const setOverlayOpacity = (value) => {
     updateTray()
 }
 
-// app.quit closes the window the normal way, so the page gets its pagehide (and sends its last usage report);
-// destroy() would skip it
 const quit = () => {
     clearRetryTimer()
+
+    if (overlayWindow) {
+        overlayWindow.destroy()
+        overlayWindow = null
+    }
 
     if (tray) {
         tray.destroy()
@@ -251,14 +227,6 @@ const buildTrayMenuTemplate = () => {
                 click: () => setOverlayOpacity(value),
             })),
         },
-        countingOn === null
-            ? {label: 'Anonymous usage counting (show the overlay once to change)', enabled: false}
-            : {
-                  label: 'Anonymous usage counting',
-                  type: 'checkbox',
-                  checked: countingOn,
-                  click: (item) => setCounting(item.checked),
-              },
         {label: 'Open in browser', click: () => shell.openExternal(OVERLAY_URL)},
         {label: `Version ${app.getVersion()}`, enabled: false},
         {type: 'separator'},

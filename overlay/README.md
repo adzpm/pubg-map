@@ -21,7 +21,6 @@ win/x64.
 - `Escape` — hides the overlay while it has focus
 - Tray icon — click to toggle; the context menu offers:
   - opacity presets (50 / 65 / 75 / 90%, default 75%)
-  - anonymous usage counting on or off (see below)
   - open [pubg.adz.pm](https://pubg.adz.pm) in your regular browser
   - exit
 
@@ -29,14 +28,6 @@ If `Alt+M` is already taken by another app, the tray tooltip and menu say so —
 toggles the overlay. Launching a second instance just shows the overlay of the one already running.
 If the site fails to load (offline, DNS, ...), the overlay shows an error page and retries with
 exponential backoff (2 s up to 30 s) while visible.
-
-## Usage counting
-
-The overlay shows the site itself, so the site's anonymous usage counting runs here too, marked as the overlay:
-what is counted and what is not is in the [main README](../README.md#usage-counting). Hiding and showing the
-overlay with `Alt+M` is not counted as leaving; the time it was shown goes out once, when the overlay quits or
-reloads. To turn it off, untick **Anonymous usage counting** in the tray menu (it is greyed out until the overlay
-has been shown once). The choice is kept in the overlay's own storage and holds until you tick it again.
 
 ## Install
 
