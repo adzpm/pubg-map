@@ -30,10 +30,15 @@ export const EVENTS = {
     hide: { seconds: SECONDS, mode: ['browser', 'standalone', 'overlay'] },
 }
 
-/** Requests one page load may make, well under the collector's burst limit of about 20 per address. */
-export const MAX_REQUESTS = 15
-/** Of those, the most that actions may use, so the page view and leaving the page still fit. */
+/** Actions one page load may send. */
 export const MAX_ACTIONS = 10
+/**
+ * Foreground-time reports one page load may send, apart from the actions so neither can use up the other. The
+ * last one is kept for leaving the page (pagehide), so it always fits.
+ */
+export const MAX_HIDES = 4
+/** All requests of a page load: the page view, the actions and the hides, under the collector's burst of about 20. */
+export const MAX_REQUESTS = 1 + MAX_ACTIONS + MAX_HIDES
 /** Foreground time is sent rounded to this many seconds, and never more than a day. */
 export const ROUND_SECONDS = 10
 const MAX_SECONDS = 24 * 60 * 60
@@ -72,11 +77,19 @@ const allowedData = (name, data) => {
 const referrerOrigin = (referrer) => {
     try {
         const url = new URL(referrer)
-        return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : ''
+        if (url.protocol !== 'https:' && url.protocol !== 'http:') return ''
+        return publicHost(url.hostname) ? url.origin : ''
     } catch {
         return ''
     }
 }
+
+/** A host on the public web: not an address, not localhost, not a one-label or local-network name. */
+const publicHost = (host) =>
+    host.includes('.') &&
+    !host.startsWith('[') &&
+    !/^[\d.]+$/.test(host) &&
+    !/\.(?:local|localhost|internal|intranet|lan|home|corp|home\.arpa|test|example|invalid)\.?$/.test(host)
 
 const language = () => {
     const lang = globalThis.navigator?.language ?? ''
@@ -111,17 +124,18 @@ export const createStats = ({
     now = () => Date.now(),
 } = {}) => {
     let page = null
-    let requests = 0
     let actions = 0
+    let hides = 0
     let cache = ''
     let foregroundMs = 0
+    let reportedSeconds = 0
     let visibleSince = null
 
     const enabled = () => host() === STATS.hostname && !optedOut()
 
+    /** Sends one request; false when nothing went out (not ready, another host, or a no). */
     const send = (name, data) => {
-        if (!page || requests >= MAX_REQUESTS || !enabled()) return
-        requests++
+        if (!page || !enabled()) return false
         const payload = {
             website: STATS.website,
             hostname: STATS.hostname,
@@ -154,19 +168,44 @@ export const createStats = ({
         } catch {
             // no fetch, or it refused the request: nothing to do
         }
+        return true
+    }
+
+    const pauseForeground = () => {
+        if (visibleSince === null) return
+        foregroundMs += now() - visibleSince
+        visibleSince = null
+    }
+
+    /**
+     * Report the foreground time not reported yet, so the reports of a page load add up to its foreground time.
+     * Time that does not fit (budget spent, under the rounding) waits for the next report; the last slot is kept
+     * for leaving the page.
+     */
+    const reportForeground = (leaving) => {
+        const seconds = roundSeconds(foregroundMs) - reportedSeconds
+        if (seconds <= 0 || hides >= (leaving ? MAX_HIDES : MAX_HIDES - 1)) return
+        if (!send('hide', { seconds, mode: displayMode() })) return
+        hides++
+        reportedSeconds += seconds
     }
 
     const onVisibility = () => {
-        const doc = globalThis.document
-        if (!doc) return
-        if (doc.visibilityState === 'hidden') {
-            if (visibleSince === null) return
-            foregroundMs += now() - visibleSince
-            visibleSince = null
-            send('hide', { seconds: roundSeconds(foregroundMs), mode: displayMode() })
+        if (globalThis.document?.visibilityState === 'hidden') {
+            pauseForeground()
+            // the overlay is hidden and shown with a hotkey all through a game: that is not leaving, so its
+            // time is reported when the overlay's page goes away
+            if (!isOverlay()) reportForeground(false)
         } else if (visibleSince === null) {
             visibleSince = now()
         }
+    }
+
+    // the page goes away (closed, reloaded, left, or the overlay quits); it may come back from the back/forward
+    // cache, and then the visibility change starts the clock again
+    const onPageHide = () => {
+        pauseForeground()
+        reportForeground(true)
     }
 
     return {
@@ -176,6 +215,7 @@ export const createStats = ({
             page = { path, title, referrer: referrerOrigin(globalThis.document?.referrer ?? '') }
             visibleSince = globalThis.document?.visibilityState === 'hidden' ? null : now()
             globalThis.document?.addEventListener('visibilitychange', onVisibility)
+            globalThis.addEventListener?.('pagehide', onPageHide)
             send()
         },
         /** The page shown changed (another map): later events carry its address. Sends nothing. */
@@ -186,12 +226,11 @@ export const createStats = ({
         track(name, data = {}) {
             if (name === 'hide' || actions >= MAX_ACTIONS) return
             const allowed = allowedData(name, data)
-            if (!allowed || !page || requests >= MAX_REQUESTS || !enabled()) return
-            actions++
-            send(name, allowed)
+            if (allowed && send(name, allowed)) actions++
         },
         stop() {
             globalThis.document?.removeEventListener('visibilitychange', onVisibility)
+            globalThis.removeEventListener?.('pagehide', onPageHide)
         },
     }
 }

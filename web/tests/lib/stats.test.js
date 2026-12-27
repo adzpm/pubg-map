@@ -3,6 +3,7 @@ import { MAPS } from '@/data/maps'
 import {
     EVENTS,
     MAX_ACTIONS,
+    MAX_HIDES,
     MAX_REQUESTS,
     SECONDS,
     STATS,
@@ -14,6 +15,18 @@ import {
 
 const PAGE = { path: '/erangel', title: 'Erangel map' }
 
+// Everything the site may send, written out here on purpose: a new event or detail has to change this test too.
+const MAP_IDS = ['erangel', 'vikendi', 'taego', 'deston', 'rondo', 'miramar', 'sanhok', 'paramo', 'karakin']
+const VOCABULARY = {
+    map: { map: MAP_IDS, via: ['list', 'key', 'history'] },
+    layer: { layer: ['grid', 'secrets', 'vehicles'], state: ['on', 'off'], via: ['window', 'key'] },
+    explore: { map: MAP_IDS },
+    about: { page: ['home', 'map'] },
+    dev: { state: ['on', 'off'] },
+    install: {},
+    hide: { seconds: 'seconds', mode: ['browser', 'standalone', 'overlay'] },
+}
+
 // what each request may carry: these keys and nothing else, each of this shape
 const PAYLOAD_SHAPE = {
     website: (v) => v === STATS.website,
@@ -23,7 +36,7 @@ const PAYLOAD_SHAPE = {
     referrer: (v) => v === '' || /^https?:\/\/[^/?#]+$/.test(v),
     language: (v) => v === '' || /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}$/.test(v),
     screen: (v) => v === '' || /^\d{1,5}x\d{1,5}$/.test(v),
-    name: (v) => Object.hasOwn(EVENTS, v),
+    name: (v) => Object.hasOwn(VOCABULARY, v),
     data: (v) => v !== null && typeof v === 'object',
 }
 
@@ -37,10 +50,10 @@ const expectAllowed = (body) => {
     }
     expect('name' in payload).toBe('data' in payload)
     if (payload.name) {
-        const schema = EVENTS[payload.name]
+        const schema = VOCABULARY[payload.name]
         expect(Object.keys(payload.data).sort()).toEqual(Object.keys(schema).sort())
         for (const [key, value] of Object.entries(payload.data)) {
-            if (schema[key] === SECONDS) expect(Number.isInteger(value) && value >= 0).toBe(true)
+            if (schema[key] === 'seconds') expect(Number.isInteger(value) && value >= 0).toBe(true)
             else expect(schema[key]).toContain(value)
         }
     }
@@ -57,6 +70,10 @@ const SAMPLES = {
 }
 
 const okResponse = (cache = 'tok.en') => ({ ok: true, json: async () => ({ cache }) })
+
+const OVERLAY_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) pubg-map-overlay/0.1.4 Chrome/140.0.0.0 Electron/45.4.1'
+
+const leave = () => window.dispatchEvent(new Event('pagehide'))
 
 const setVisibility = (state) => {
     Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
@@ -87,6 +104,11 @@ describe('stats', () => {
         counter?.stop()
         vi.unstubAllGlobals()
         vi.restoreAllMocks()
+    })
+
+    it('may send only the events and details written out in this test', () => {
+        expect(EVENTS).toEqual(VOCABULARY)
+        expect(SECONDS).toBe('seconds')
     })
 
     it('declares the endpoint, the website and the host together', () => {
@@ -190,6 +212,30 @@ describe('stats', () => {
         expect(bodies()[0].payload.referrer).toBe('')
     })
 
+    it('sends no referrer from an address, localhost or a local network name', () => {
+        const referrer = vi.spyOn(document, 'referrer', 'get')
+        for (const from of [
+            'http://192.168.1.5:8080/wiki',
+            'http://[fd00::1]/',
+            'http://localhost:3000/',
+            'http://jira/browse/X-1',
+            'http://jira.corp.internal/browse/X-1',
+            'http://nas.local/',
+            'http://router.home.arpa/',
+        ]) {
+            referrer.mockReturnValue(from)
+            fetchFn.mockClear()
+            const s = make()
+            s.start(PAGE)
+            s.stop()
+            expect(bodies()[0].payload.referrer, from).toBe('')
+        }
+        referrer.mockReturnValue('https://www.reddit.com/r/PUBATTLEGROUNDS/comments/x')
+        fetchFn.mockClear()
+        make().start(PAGE)
+        expect(bodies()[0].payload.referrer).toBe('https://www.reddit.com')
+    })
+
     it('carries the address of the map shown, without sending for the change itself', () => {
         const s = make()
         s.start(PAGE)
@@ -199,7 +245,13 @@ describe('stats', () => {
         expect(bodies()[1].payload).toMatchObject({ url: '/taego', title: 'Taego map' })
     })
 
-    it('sends the rounded foreground time each time the page is hidden', () => {
+    const hideData = () =>
+        bodies()
+            .filter((b) => b.payload.name === 'hide')
+            .map((b) => b.payload.data)
+    const sum = (list) => list.reduce((total, d) => total + d.seconds, 0)
+
+    it('reports only the foreground time since the last report, so the reports add up', () => {
         const s = make()
         s.start(PAGE)
         clock += 64_000
@@ -208,14 +260,75 @@ describe('stats', () => {
         setVisibility('visible')
         clock += 31_000
         setVisibility('hidden')
+        clock += 5_000
+        setVisibility('visible')
+        clock += 52_000
+        setVisibility('hidden')
+        leave()
 
-        const hides = bodies().slice(1)
-        expect(hides.map((b) => b.payload.name)).toEqual(['hide', 'hide'])
-        hides.forEach(expectAllowed)
-        expect(hides.map((b) => b.payload.data)).toEqual([
+        bodies().slice(1).forEach(expectAllowed)
+        expect(hideData()).toEqual([
             { seconds: 60, mode: 'browser' },
-            { seconds: 100, mode: 'browser' },
+            { seconds: 40, mode: 'browser' },
+            { seconds: 50, mode: 'browser' },
         ])
+        expect(sum(hideData())).toBe(roundSeconds(64_000 + 31_000 + 52_000))
+    })
+
+    it('sends nothing for a hide under the rounding, and carries that time to the next report', () => {
+        const s = make()
+        s.start(PAGE)
+        clock += 3_000
+        setVisibility('hidden')
+        setVisibility('visible')
+        clock += 3_000
+        setVisibility('hidden')
+        expect(hideData()).toEqual([{ seconds: 10, mode: 'browser' }])
+    })
+
+    it('reports the time of a page closed while in view when it goes away', () => {
+        const s = make()
+        s.start(PAGE)
+        clock += 125_000
+        leave()
+        leave()
+        expect(hideData()).toEqual([{ seconds: 130, mode: 'browser' }])
+    })
+
+    it('always has room for the last report, however often the page was hidden', () => {
+        const s = make()
+        s.start(PAGE)
+        for (let i = 0; i < 30; i++) {
+            clock += 20_000
+            setVisibility('hidden')
+            setVisibility('visible')
+        }
+        clock += 20_000
+        setVisibility('hidden')
+        leave()
+
+        expect(hideData()).toHaveLength(MAX_HIDES)
+        expect(sum(hideData())).toBe(31 * 20)
+    })
+
+    it('does not count hiding the overlay with its hotkey as leaving; its time goes out when it quits', () => {
+        vi.stubGlobal('navigator', { userAgent: OVERLAY_UA, language: 'en-US' })
+        const s = make()
+        s.start(PAGE)
+        for (let i = 0; i < 20; i++) {
+            clock += 30_000
+            setVisibility('hidden')
+            clock += 300_000
+            setVisibility('visible')
+        }
+        expect(hideData()).toEqual([])
+        s.track('map', SAMPLES.map)
+        expect(bodies().at(-1).payload.name).toBe('map')
+
+        clock += 30_000
+        setVisibility('hidden')
+        leave()
+        expect(hideData()).toEqual([{ seconds: 21 * 30, mode: 'overlay' }])
     })
 
     it('counts no foreground time for a page that opened in the background', () => {
@@ -256,19 +369,23 @@ describe('stats', () => {
         expect(fetchFn.mock.calls[1][1].headers).not.toHaveProperty('x-umami-cache')
     })
 
-    it('caps what one page load can send', () => {
+    it('caps actions and reports apart, so neither can use up the other', () => {
         const s = make()
         s.start(PAGE)
-        for (let i = 0; i < 50; i++) s.track('layer', { layer: 'grid', state: i % 2 ? 'on' : 'off', via: 'key' })
-        expect(fetchFn).toHaveBeenCalledTimes(1 + MAX_ACTIONS)
-
-        // leaving the page still fits, up to the total
         for (let i = 0; i < 50; i++) {
-            clock += 1000
+            clock += 20_000
             setVisibility('hidden')
             setVisibility('visible')
         }
+        // reports spent first: actions still go out
+        for (let i = 0; i < 50; i++) s.track('layer', { layer: 'grid', state: i % 2 ? 'on' : 'off', via: 'key' })
+        expect(bodies().filter((b) => b.payload.name === 'layer')).toHaveLength(MAX_ACTIONS)
+        // actions spent: leaving still goes out
+        clock += 20_000
+        leave()
+        expect(hideData()).toHaveLength(MAX_HIDES)
         expect(fetchFn).toHaveBeenCalledTimes(MAX_REQUESTS)
+        expect(MAX_REQUESTS).toBe(1 + MAX_ACTIONS + MAX_HIDES)
         expect(MAX_REQUESTS).toBeLessThan(20)
     })
 
