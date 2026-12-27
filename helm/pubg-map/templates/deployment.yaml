@@ -36,6 +36,13 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- /* the server gives requests in flight 10 s after SIGTERM (shutdownGrace in cmd/pubg-map) */}}
+      {{- $grace := int .Values.terminationGracePeriodSeconds }}
+      {{- $sleep := int .Values.preStopSleepSeconds }}
+      {{- if lt $grace (add $sleep 10) }}
+      {{- fail (printf "terminationGracePeriodSeconds (%d) must be at least preStopSleepSeconds + 10 (%d)" $grace (add $sleep 10)) }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ $grace }}
       containers:
         - name: {{ .Chart.Name }}
           image: {{ include "pubg-map.image" . }}
@@ -72,6 +79,13 @@ spec:
           {{- with .Values.probes.startup }}
           startupProbe:
             {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if gt $sleep 0 }}
+          # keep serving while the ingress stops routing here: SIGTERM comes after the sleep
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ $sleep }}
           {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
