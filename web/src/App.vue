@@ -58,8 +58,9 @@ const selectMap = (map, via) => {
 // Back and Forward walk through the maps that were opened
 const onPopState = () => {
   const id = mapInPath()
+  // counted like a pick from the list: a map other than the one shown, or any map from the home page
+  if (id && (id !== currentMapId.value || onHome.value)) stats.track('map', { map: id, via: 'history' })
   onHome.value = id === null
-  if (id && id !== currentMapId.value) stats.track('map', { map: id, via: 'history' })
   if (id) currentMapId.value = id
 }
 window.addEventListener('popstate', onPopState)

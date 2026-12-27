@@ -70,6 +70,28 @@ describe('App usage counting', () => {
         expect(events().every((e) => e.name === 'map')).toBe(true)
     })
 
+    it('counts Forward from the home page to the map shown last, as the list would', async () => {
+        wrapper.unmount()
+        window.history.replaceState(null, '', '/')
+        wrapper = mount(App)
+        const popped = () => new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
+
+        await wrapper
+            .findAll('.maps a')
+            .find((a) => a.find('.name').text() === 'Taego')
+            .trigger('click')
+        window.history.back()
+        await popped()
+        window.history.forward()
+        await popped()
+        await nextTick()
+
+        expect(events().map((e) => e.data)).toEqual([
+            { map: 'taego', via: 'list' },
+            { map: 'taego', via: 'history' },
+        ])
+    })
+
     it('does not count picking the map already shown', async () => {
         await press('Digit1')
         expect(events()).toEqual([])

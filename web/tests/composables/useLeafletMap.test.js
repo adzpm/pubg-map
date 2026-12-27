@@ -33,13 +33,20 @@ describe('useLeafletMap', () => {
     let secretsVisible
     let onCursor
     let onMapClick
+    let onExplore
     let leaflet
 
     const mountMap = async () => {
         const containerRef = ref(container)
         const Harness = defineComponent({
             setup() {
-                leaflet = useLeafletMap(containerRef, { currentMap, gridVisible, secretsVisible }, onCursor, onMapClick)
+                leaflet = useLeafletMap(
+                    containerRef,
+                    { currentMap, gridVisible, secretsVisible },
+                    onCursor,
+                    onMapClick,
+                    onExplore,
+                )
                 return () => h('div')
             },
         })
@@ -84,6 +91,7 @@ describe('useLeafletMap', () => {
         secretsVisible = ref(true)
         onCursor = vi.fn()
         onMapClick = vi.fn()
+        onExplore = vi.fn()
     })
 
     afterEach(() => {
@@ -242,5 +250,37 @@ describe('useLeafletMap', () => {
         map.fire('click', { latlng: at(-5, 50) })
         map.fire('click', { latlng: at(100, 1030) })
         expect(onMapClick).not.toHaveBeenCalled()
+    })
+
+    it('reports the pans and zooms the person makes, by mouse, touch and keyboard, and not its own', async () => {
+        const map = await mountMap()
+        currentMap.value = BETA
+        await flushPromises()
+        map.fitBounds(map.getBounds())
+        map.setZoom(map.getZoom() + 1, { animate: false })
+        expect(onExplore).not.toHaveBeenCalled()
+
+        map.fire('dragstart')
+        map.fire('smoothzoomend')
+        // Leaflet's own double-click and pinch zoom cannot run in jsdom; the report does not depend on them
+        map.doubleClickZoom.disable()
+        map.touchZoom.disable()
+        map.fire('dblclick')
+        expect(onExplore).toHaveBeenCalledTimes(3)
+
+        const press = (key) => container.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+        for (const key of ['ArrowLeft', '+', '-']) press(key)
+        press('g')
+        expect(onExplore).toHaveBeenCalledTimes(6)
+
+        const touch = (n) => {
+            const e = new Event('touchstart')
+            e.touches = Array.from({ length: n }, () => ({}))
+            container.dispatchEvent(e)
+        }
+        touch(1)
+        expect(onExplore).toHaveBeenCalledTimes(6)
+        touch(2)
+        expect(onExplore).toHaveBeenCalledTimes(7)
     })
 })
