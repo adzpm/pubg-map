@@ -20,18 +20,23 @@ const MAP_OPTIONS = {
     smoothZoomSettleMs: 140,
 }
 
+// the keys Leaflet's keyboard handler pans and zooms with
+const EXPLORE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '-', '=', '_'])
+
 const EMPTY_CURSOR = { visible: false, px: 0, py: 0, cell: '', col: -1, row: -1 }
 const NO_AXES = { cols: [], rows: [] }
 
 /**
  * Mounts a Leaflet map into `container` and keeps it in sync with the given reactive state.
- * Cursor and click positions are reported in source-image pixels (origin top-left).
+ * Cursor and click positions are reported in source-image pixels (origin top-left); onExplore hears every
+ * pan and zoom the person makes by mouse, touch or keyboard (programmatic moves are not reported).
  */
 export const useLeafletMap = (
     container,
     { currentMap, gridVisible, secretsVisible, vehiclesVisible },
     onCursor,
     onMapClick,
+    onExplore,
 ) => {
     const map = shallowRef(null)
     // screen extents of grid columns/rows, for labels pinned to the screen edges
@@ -202,6 +207,16 @@ export const useLeafletMap = (
             liveZoom = null
             updateAxes()
             updateDensity()
+        })
+        // what only the person does, never fitBounds: a drag, the wheel's smooth zoom, a double-click, a pinch
+        // (two fingers down) and the arrow and +/- keys of Leaflet's keyboard handler
+        const explore = () => onExplore?.()
+        map.value.on('dragstart smoothzoomend dblclick', explore)
+        map.value.on('keydown', (e) => {
+            if (EXPLORE_KEYS.has(e.originalEvent?.key)) explore()
+        })
+        L.DomEvent.on(container.value, 'touchstart', (e) => {
+            if (e.touches?.length >= 2) explore()
         })
         map.value.on('click', (e) => {
             if (!dims || !onMapClick) return

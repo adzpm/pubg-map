@@ -83,6 +83,26 @@ attached to each [GitHub Release](https://github.com/adzpm/pubg-map/releases) (r
 windowed mode — no overlay can draw over exclusive fullscreen). Run it locally with `task electron:dev`,
 build the binaries with `task electron:build`. Details in [`overlay/README.md`](overlay/README.md).
 
+## Usage counting
+
+The published site, [pubg.adz.pm](https://pubg.adz.pm), counts its use anonymously so we can see whether it is used
+and for what. It goes to the site owner's own [Umami](https://umami.is) at `stats.adz.pm`, no third party, and is
+sent by [`web/src/lib/stats.js`](web/src/lib/stats.js), the only code that talks to it.
+
+- **What is counted:** a page view when the app has loaded (the map's address, the page title, the screen size, the
+  browser language and the origin of the referring site, if it is a public one), a map picked and how (list, key or
+  Back), a layer switched on or off and how, the first pan or zoom on each map, the About section opened, dev mode
+  switched, the app installed, and the time the page was in the foreground (rounded to 10 seconds, sent when it is
+  hidden or closed, never twice for the same time) with whether it runs in a browser tab or as an installed app. At
+  most 15 requests a page load. The [in-game overlay](#in-game-overlay) is not counted.
+- **What is not:** no cookie and no identifier of our own; nothing you type, no position or square on the map, no
+  query string or fragment, no full referrer, no error messages.
+- **What Umami adds on its server:** from the request it works out the browser, the operating system and the device
+  type, and from the address the country, region and city (with its built-in GeoIP database). It stores those, not
+  the address. It tells visits apart by a hash of address and browser with a salt that changes every month.
+- **How to turn it off:** turn on Do Not Track or Global Privacy Control in your browser, or run
+  `localStorage.setItem('umami.disabled', '1')` in the console on the site. A local run, a preview or a fork's deployment sends nothing: only the host `pubg.adz.pm` counts.
+
 ## Credits
 
 Map imagery is extracted from the game by [pubg.gs](https://pubg.gs/maps/).
