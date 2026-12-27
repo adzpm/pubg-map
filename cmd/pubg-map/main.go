@@ -110,7 +110,7 @@ func envOr(name, fallback string) string {
 
 const (
 	// shutdownGrace is how long requests in flight get to finish after SIGTERM;
-	// Kubernetes waits 30 s by default before it kills the container.
+	// the chart's terminationGracePeriodSeconds covers it and its preStop sleep.
 	shutdownGrace = 10 * time.Second
 
 	// These timeouts set how fast the maxConns slots turn over: no connection

@@ -190,6 +190,17 @@ jobs:
           helm template smoke helm/pubg-map --set-json maxConns=1000000 \
             | grep -qx '              value: "1000000"'
 
+      # the old pod keeps serving while traefik stops routing to it (no 502 in a rollout)
+      - name: Helm template (preStop sleep, and a grace that covers it)
+        run: |
+          out=$(helm template smoke helm/pubg-map)
+          grep -qx '                seconds: 5' <<<"$out"
+          grep -qx '      terminationGracePeriodSeconds: 20' <<<"$out"
+          if helm template smoke helm/pubg-map --set preStopSleepSeconds=15 > /dev/null 2>&1; then
+            echo "a grace shorter than the sleep plus 10 s rendered" >&2
+            exit 1
+          fi
+
       - name: Helm template (ingress, hpa, pdb enabled)
         run: |
           helm template smoke helm/pubg-map \

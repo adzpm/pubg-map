@@ -82,6 +82,7 @@ dropped capabilities, seccomp `RuntimeDefault`, probes on `/healthz`. Values wor
 | `ingress.enabled` / `ingress.hosts` | `false` / `pubg-map.local` | Expose the site through an Ingress |
 | `resources` | `10m` cpu / `32Mi`–`128Mi` memory | Sized for a small static file server; no cpu limit on purpose |
 | `autoscaling.enabled` | `false` | HPA between 1 and 3 replicas at 80% cpu |
+| `preStopSleepSeconds` | `5` | A stopping pod keeps serving this long before `SIGTERM`, until traefik stops routing to it: no 502 in a rollout (Kubernetes' `sleep` preStop action, 1.30 and later; the image has no `sleep`) |
 
 The full reference lives in [`helm/pubg-map/README.md`](../helm/pubg-map/README.md) and
 [`values.yaml`](../helm/pubg-map/values.yaml); values are validated by `values.schema.json`.

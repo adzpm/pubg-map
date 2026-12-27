@@ -43,6 +43,8 @@ helm install pubg-map ./helm/pubg-map \
 | `resources` | `10m/32Mi` req, `128Mi` limit | No cpu limit on purpose (avoids throttling) |
 | `goMemLimit` | `100MiB` | `GOMEMLIMIT` of the server; keep it below the memory limit |
 | `maxConns` | `256` | Connections served at once (`MAX_CONNS`, `0`: no cap); raise it with the memory limit, keep it above traefik replicas × 200 idle connections |
+| `preStopSleepSeconds` | `5` | The old pod keeps serving this long before SIGTERM, while traefik stops routing to it (no 502 during a rollout; `0`: none) |
+| `terminationGracePeriodSeconds` | `20` | At least `preStopSleepSeconds` + 10 (the server's shutdown grace) |
 | `probes.liveness` | `/healthz` on port `health` (8081) | Outside the connection cap: a full cap fails readiness only, not liveness |
 | `autoscaling.enabled` | `false` | HPA (1–3 replicas at 80% cpu) |
 | `podDisruptionBudget.enabled` | `false` | PDB with `minAvailable: 1` |

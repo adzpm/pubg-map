@@ -162,5 +162,17 @@ maxConns: 256
 # and the pod is restarted in a loop.
 extraEnv: []
 
+# -- Seconds the old pod keeps serving after Kubernetes starts to stop it,
+# before it gets SIGTERM (a preStop sleep action; the image has no sleep
+# binary). The endpoint is removed at the same time, and traefik takes a moment
+# to stop routing to it: without the sleep, a request in that moment gets a 502.
+# 0 for none.
+preStopSleepSeconds: 5
+
+# -- Seconds Kubernetes waits for the pod to stop before it kills it. It covers
+# the preStop sleep and the 10 s the server gives requests in flight after
+# SIGTERM: at least preStopSleepSeconds + 10, the chart fails otherwise.
+terminationGracePeriodSeconds: 20
+
 # -- PriorityClass name for the pods
 priorityClassName: ""
