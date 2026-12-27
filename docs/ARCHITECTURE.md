@@ -29,7 +29,7 @@ flowchart LR
 │   ├── seo/               static page per map, sitemap, robots.txt, 404 (Vite plugin)
 │   ├── src/components/    map viewer with edge labels, floating map window, status bar
 │   ├── src/composables/   leaflet map, floating window, hotkeys, dev mode, dev tools, persistent refs
-│   ├── src/lib/           grid, secrets, tiles, smooth zoom, dev tools
+│   ├── src/lib/           grid, secrets, tiles, smooth zoom, dev tools, usage counting (stats.js)
 │   ├── src/data/          map registry (maps.js) and secret rooms (secrets.js)
 │   └── tests/             Vitest suites mirroring src/
 ├── cmd/pubg-map/          the static file server the image runs (serve, healthcheck)

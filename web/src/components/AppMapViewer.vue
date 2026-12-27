@@ -11,7 +11,7 @@ const props = defineProps({
   cursor: { type: Object, default: () => ({ col: -1, row: -1 }) },
 })
 
-const emit = defineEmits(['cursor', 'map-click'])
+const emit = defineEmits(['cursor', 'map-click', 'explore'])
 
 const mapEl = ref(null)
 
@@ -20,6 +20,7 @@ const { axes } = useLeafletMap(
   toRefs(props),
   (cursor) => emit('cursor', cursor),
   (point) => emit('map-click', point),
+  () => emit('explore'),
 )
 
 // keep a label this far from the screen ends so it never sits under the corner

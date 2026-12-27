@@ -19,7 +19,7 @@ const props = defineProps({
   devTools: { type: Array, default: () => [] },
 })
 
-const emit = defineEmits(['select'])
+const emit = defineEmits(['select', 'about'])
 
 const gridVisible = defineModel('gridVisible', { type: Boolean, required: true })
 const secretsVisible = defineModel('secretsVisible', { type: Boolean, required: true })
@@ -173,7 +173,7 @@ const cell = computed(() => (props.cursor.visible ? props.cursor.cell : ''))
       </div>
 
       <!-- the page in words: what this map shows. Closed by default, it is still part of the page -->
-      <details v-if="page && !overlay" class="about">
+      <details v-if="page && !overlay" class="about" @toggle="$event.target.open && emit('about')">
         <summary>{{ page.id ? 'About this map' : 'About these maps' }}</summary>
         <h1>{{ page.heading }}</h1>
         <p>{{ page.about }}</p>

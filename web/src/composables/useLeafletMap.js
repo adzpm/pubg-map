@@ -25,13 +25,15 @@ const NO_AXES = { cols: [], rows: [] }
 
 /**
  * Mounts a Leaflet map into `container` and keeps it in sync with the given reactive state.
- * Cursor and click positions are reported in source-image pixels (origin top-left).
+ * Cursor and click positions are reported in source-image pixels (origin top-left); onExplore hears every
+ * drag and every zoom the person makes (programmatic moves are not reported).
  */
 export const useLeafletMap = (
     container,
     { currentMap, gridVisible, secretsVisible, vehiclesVisible },
     onCursor,
     onMapClick,
+    onExplore,
 ) => {
     const map = shallowRef(null)
     // screen extents of grid columns/rows, for labels pinned to the screen edges
@@ -203,6 +205,8 @@ export const useLeafletMap = (
             updateAxes()
             updateDensity()
         })
+        // dragstart, the wheel's smooth zoom and a double-click only come from the person, never from fitBounds
+        map.value.on('dragstart smoothzoomend dblclick', () => onExplore?.())
         map.value.on('click', (e) => {
             if (!dims || !onMapClick) return
             const pt = map.value.project(e.latlng, dims.maxZ)

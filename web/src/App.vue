@@ -1,11 +1,12 @@
 <script setup>
-import { ref, computed, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { MAPS } from '@/data/maps'
 import { SECRET_ROOMS } from '@/data/secrets'
 import { unplacedVehicles, vehicleSpotCount } from '@/lib/vehicles'
 import { mapIdFromPath, pathForMap } from '@/lib/route'
 import { pageMeta } from '@/lib/seo'
 import { applyPageMeta } from '@/lib/head'
+import { stats } from '@/lib/stats'
 import { usePersistentRef } from '@/composables/usePersistentRef'
 import { useDevMode } from '@/composables/useDevMode'
 import { useDevTools } from '@/composables/useDevTools'
@@ -44,8 +45,9 @@ const { enabled: devMode } = useDevMode()
 
 const { tools: devTools, dispatch: dispatchDevTool } = useDevTools()
 
-const selectMap = (map) => {
+const selectMap = (map, via) => {
   if (map.id === currentMap.value.id && !onHome.value) return
+  stats.track('map', { map: map.id, via })
   currentMap.value = map
   onHome.value = false
   if (mapInPath() !== map.id) {
@@ -57,6 +59,7 @@ const selectMap = (map) => {
 const onPopState = () => {
   const id = mapInPath()
   onHome.value = id === null
+  if (id && id !== currentMapId.value) stats.track('map', { map: id, via: 'history' })
   if (id) currentMapId.value = id
 }
 window.addEventListener('popstate', onPopState)
@@ -66,17 +69,42 @@ onBeforeUnmount(() => window.removeEventListener('popstate', onPopState))
 const page = computed(() => pageMeta(onHome.value ? null : currentMap.value))
 watch(page, applyPageMeta, { immediate: true })
 
+// usage counting (lib/stats, README "Usage counting"): the page view once the app is up, then what people do
+onMounted(() => stats.start(page.value))
+watch(page, (p) => stats.at(p))
+
+const layers = { grid: gridVisible, secrets: secretsVisible, vehicles: vehiclesVisible }
+const setLayer = (layer, on, via) => {
+  if (layers[layer].value === on) return
+  layers[layer].value = on
+  stats.track('layer', { layer, state: on ? 'on' : 'off', via })
+}
+
+// the first drag or zoom on each map: did people look closer, or only glance at it
+const explored = new Set()
+const onExplore = () => {
+  if (explored.has(currentMap.value.id)) return
+  explored.add(currentMap.value.id)
+  stats.track('explore', { map: currentMap.value.id })
+}
+
+const onAbout = () => stats.track('about', { page: onHome.value ? 'home' : 'map' })
+
+watch(devMode, (on) => stats.track('dev', { state: on ? 'on' : 'off' }))
+
+const onInstalled = () => stats.track('install')
+window.addEventListener('appinstalled', onInstalled)
+onBeforeUnmount(() => window.removeEventListener('appinstalled', onInstalled))
+
 useHotkeys({
   maps: MAPS,
-  select: selectMap,
-  toggleGrid: () => {
-    gridVisible.value = !gridVisible.value
-  },
+  select: (map) => selectMap(map, 'key'),
+  toggleGrid: () => setLayer('grid', !gridVisible.value, 'key'),
   toggleSecrets: () => {
-    if (secretsCount.value > 0) secretsVisible.value = !secretsVisible.value
+    if (secretsCount.value > 0) setLayer('secrets', !secretsVisible.value, 'key')
   },
   toggleVehicles: () => {
-    if (vehiclesCount.value > 0) vehiclesVisible.value = !vehiclesVisible.value
+    if (vehiclesCount.value > 0) setLayer('vehicles', !vehiclesVisible.value, 'key')
   },
   toggleWindow: () => windowRef.value?.toggle(),
 })
@@ -98,13 +126,14 @@ const onMapClick = (point) => {
       :cursor="cursor"
       @cursor="cursor = $event"
       @map-click="onMapClick"
+      @explore="onExplore"
     />
     <AppWindow
       ref="windowRef"
-      v-model:grid-visible="gridVisible"
-      v-model:secrets-visible="secretsVisible"
-      v-model:vehicles-visible="vehiclesVisible"
       v-model:status-bar-visible="statusBarVisible"
+      :grid-visible="gridVisible"
+      :secrets-visible="secretsVisible"
+      :vehicles-visible="vehiclesVisible"
       :maps="MAPS"
       :current-map="currentMap"
       :page="page"
@@ -114,7 +143,11 @@ const onMapClick = (point) => {
       :vehicles-unplaced="vehiclesUnplaced"
       :dev-mode="devMode"
       :dev-tools="devTools"
-      @select="selectMap"
+      @select="selectMap($event, 'list')"
+      @about="onAbout"
+      @update:grid-visible="setLayer('grid', $event, 'window')"
+      @update:secrets-visible="setLayer('secrets', $event, 'window')"
+      @update:vehicles-visible="setLayer('vehicles', $event, 'window')"
     />
     <AppStatusBar v-if="devMode && statusBarVisible" class="status" :cursor="cursor" />
   </main>
