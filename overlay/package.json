@@ -46,8 +46,8 @@
     "electron-builder": "26.18.1"
   },
   "overrides": {
-    "tar": "8.1.12",
+    "tar": "8.2.3",
     "node-gyp": "13.2.0",
-    "plist": "5.0.1"
+    "plist": "6.0.2"
   }
 }
